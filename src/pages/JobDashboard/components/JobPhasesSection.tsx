@@ -534,7 +534,8 @@ function BasisList({ analysis, styles }: { analysis: JobPhasesAnalysis; styles: 
           {result.baselines.cpuBusy === null
             ? 'the compute buckets have no CPU sample'
             : `a quarter of the ${formatCpu(result.baselines.cpuBusy)} of the compute buckets, at least 1% and at most 5%`}
-          ).
+          ). Every node needs CPU values in at least half of the buckets of the stretch: a node without them keeps the stretch from being a
+          stall.
         </li>
         <li>
           A write burst needs {formatByteRate(result.baselines.writeBurstNodeBytesPerSecond)} on at least one node (the configured minimum)

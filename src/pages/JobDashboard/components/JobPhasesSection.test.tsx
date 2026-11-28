@@ -495,6 +495,9 @@ describe('JobPhasesSection', () => {
     expect(screen.getByText(/A write burst needs 1.0 MiB\/s on at least one node \(the configured minimum\)/)).toBeInTheDocument();
     expect(screen.getByText(/An idle stretch of the stall time is never a checkpoint when the CPUs are idle/)).toBeInTheDocument();
     expect(screen.getByText(/the CPU load of the busiest node \(its median\s+over the stretch\) below/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Every node needs CPU values in at least half of the buckets of the stretch: a node without them keeps the stretch from being a\s+stall\./)
+    ).toBeInTheDocument();
   });
 
   it('says what the result is based on when the cluster has no disk series, and shows no checkpoint', async () => {
