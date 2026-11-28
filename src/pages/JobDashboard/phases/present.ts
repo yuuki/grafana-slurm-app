@@ -20,7 +20,9 @@ export const PHASE_LABELS: Record<PhaseId, string> = {
 export const PHASE_DEFINITIONS: Record<PhaseId, string> = {
   init: 'Before the GPUs first reached their working level.',
   compute: 'Most nodes had their GPUs at the working level. Collective communication is part of it: its bursts are far shorter than a bucket.',
-  checkpoint: 'GPUs below the working level, or idle for less than the stall time, together with a storage write burst.',
+  checkpoint:
+    'GPUs below the working level, or idle for less than the stall time, together with a storage write burst. ' +
+    'A longer idle stretch is a checkpoint only when the CPUs are not idle and the storage writes at burst level in more than half of it.',
   stalled:
     'Every GPU idle for at least the stall time after the job had computed, and the CPUs of every node idle too. Storage writes do not change this label; they are stated with the stretch.',
   unclassified: 'GPU telemetry exists, but the stretch fits none of the four phases.',

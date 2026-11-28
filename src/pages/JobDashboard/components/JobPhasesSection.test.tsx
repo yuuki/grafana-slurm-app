@@ -459,6 +459,13 @@ describe('JobPhasesSection', () => {
     expect(screen.getByRole('region', { name: 'Phases with their telemetry' })).not.toHaveTextContent(/\d W\b/);
     expect(stalled).toHaveTextContent('0.4%');
     expect(screen.getByText(/Network is shown as evidence and decides no phase/)).toBeInTheDocument();
+    // The definitions say what the rules do, also for an idle stretch of the stall time.
+    expect(
+      screen.getByText(
+        'GPUs below the working level, or idle for less than the stall time, together with a storage write burst. ' +
+          'A longer idle stretch is a checkpoint only when the CPUs are not idle and the storage writes at burst level in more than half of it.'
+      )
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'What the phases are based on' }));
     expect(screen.getByText('DCGM_FI_DEV_POWER_USAGE')).toBeInTheDocument();
