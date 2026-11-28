@@ -722,13 +722,17 @@ The issue makes the overlay and the export optional.
     telemetry) shows the note "GPUs idle now, not reported as a stall"
     with the reason and the node name on both backends, and no stall
     warning.
-  - Mutation testing: 47 mutants of the code of this round (which node is
+  - Mutation testing: 51 mutants of the code of this round (which node is
     idle, busy or not known; the decision; the idle run of a checkpoint
     stretch; the sentence, its node names and its remark; the note for a
-    running job). The first run killed 44. The three survivors showed
-    missing tests (few values exactly at the CPU limit; the note for an
+    running job). A first run left three alive, and they showed missing
+    tests (few values exactly at the CPU limit; the note for an
     unclassified last stretch without an idle run; node names in the
-    readout of the timeline); with those tests all 47 are killed.
+    readout of the timeline). With those tests all 51 are killed. Of the
+    reviewer's list of the third round, the 52 mutants that were run again
+    give 41 killed, 10 that no longer apply and the one equivalent
+    survivor of that round; the mutants of files that this round did not
+    change were not run again.
 
 Not verified: real telemetry from a production cluster; Grafana 12.4; the
 Docker Compose E2E suite (`make test-integration` needs a Docker daemon);
