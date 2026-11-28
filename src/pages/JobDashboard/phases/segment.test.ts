@@ -767,6 +767,9 @@ describe('segmentPhases: a stall needs idle CPUs', () => {
       expect(few.segments[1].idleRun).toMatchObject({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 1, cpuBusiestNodeBuckets: 6, cpuMissingNodeCount: 0 });
       // One value is evidence too.
       expect(run([0.5, ...Array(19).fill(NaN)]).unclassifiedReasons[0].reason).toBe('gpu-idle-cpu-busy');
+      // The limit is 5 % (a quarter of 20 %): few values exactly at it are busy, like many values at it.
+      expect(run([0.05, 0.05, ...Array(18).fill(NaN)]).unclassifiedReasons[0].reason).toBe('gpu-idle-cpu-busy');
+      expect(run([0.049, 0.049, ...Array(18).fill(NaN)]).unclassifiedReasons[0].reason).toBe('gpu-idle-cpu-unknown');
     });
 
     it('is not a stall when a node has no CPU series at all', () => {

@@ -15,6 +15,7 @@ import {
   formatNumber,
   formatSeconds,
   formatShares,
+  idleNowWithoutStall,
   orderedTotals,
   phaseBackground,
   PHASE_LABELS,
@@ -486,6 +487,60 @@ describe('what the result is based on', () => {
     analysis.window.running = true;
     analysis.jobState = 'RUNNING';
     expect(stalledNowSeconds(analysis)).toBe(720);
+  });
+
+  describe('idle GPUs at the end of a running job that are not a stall', () => {
+    const row = (letters: string, working: number, idle: number) => Float64Array.from([...letters].map((letter) => (letter === 'W' ? working : idle)));
+    /** A job of two nodes that computes for 10 minutes; then every GPU is idle. `cpu` is the CPU load of the second node while idle (NaN: no value). */
+    const endingIdle = (idleMinutes: number, cpu: number) => {
+      const gpu = 'W'.repeat(10) + 'i'.repeat(idleMinutes);
+      const result = segmentPhases({
+        startSec: 1200,
+        stepSec: 60,
+        bucketCount: gpu.length,
+        nodeCount: 2,
+        signals: {
+          gpuPower: [row(gpu, 300, 60), row(gpu, 300, 60)],
+          gpuUtilMean: [row(gpu, 95, 0), row(gpu, 95, 0)],
+          gpuUtilMax: [row(gpu, 100, 0), row(gpu, 100, 0)],
+          cpuBusy: [row(gpu, 0.2, 0.004), row(gpu, 0.2, cpu)],
+        },
+      });
+      const analysis = analysisOf({ result, jobState: 'RUNNING' });
+      analysis.window.running = true;
+      return analysis;
+    };
+
+    it('is the last stretch when a node has no CPU values or works on its CPUs', () => {
+      const unknown = endingIdle(20, NaN);
+      expect(stalledNowSeconds(unknown)).toBeNull();
+      expect(idleNowWithoutStall(unknown)).toMatchObject({ phase: 'unclassified', reason: 'gpu-idle-cpu-unknown', idleRun: { bucketCount: 20, cpuMissingNodes: [1] } });
+      expect(idleNowWithoutStall(endingIdle(20, 0.5))).toMatchObject({ phase: 'unclassified', reason: 'gpu-idle-cpu-busy' });
+    });
+
+    it('is nothing for a stall, which has its own warning', () => {
+      const stalled = endingIdle(20, 0.004);
+      expect(stalledNowSeconds(stalled)).toBe(1200);
+      expect(idleNowWithoutStall(stalled)).toBeNull();
+    });
+
+    it('is nothing while the GPUs have been idle for less than the stall time', () => {
+      // Unclassified at the end, but not an idle run of the stall time: nothing is said about a stall.
+      const short = endingIdle(5, NaN);
+      const last = short.result.segments[short.result.segments.length - 1];
+      expect(last.phase).toBe('unclassified');
+      expect(last.idleRun).toBeUndefined();
+      expect(idleNowWithoutStall(short)).toBeNull();
+    });
+
+    it('is nothing for a job that is not running', () => {
+      const finished = endingIdle(20, NaN);
+      finished.window.running = false;
+      expect(idleNowWithoutStall(finished)).toBeNull();
+      const suspended = endingIdle(20, NaN);
+      suspended.jobState = 'SUSPENDED';
+      expect(idleNowWithoutStall(suspended)).toBeNull();
+    });
   });
 
   it('explains idle GPUs of a suspended job as the suspension, without a stall warning', () => {

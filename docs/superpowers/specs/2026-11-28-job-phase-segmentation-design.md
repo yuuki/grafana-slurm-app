@@ -717,6 +717,18 @@ The issue makes the overlay and the export optional.
     not found (six found at 15 s and 60 s); the next job's writes can read
     as a checkpoint of this job with a slow storage counter (11 minutes);
     a rate window of two buckets looks backward.
+  - In Grafana 13.3.1 with headless Chromium, a running copy of the job
+    with the silent node exporter (page clock set to the end of the
+    telemetry) shows the note "GPUs idle now, not reported as a stall"
+    with the reason and the node name on both backends, and no stall
+    warning.
+  - Mutation testing: 47 mutants of the code of this round (which node is
+    idle, busy or not known; the decision; the idle run of a checkpoint
+    stretch; the sentence, its node names and its remark; the note for a
+    running job). The first run killed 44. The three survivors showed
+    missing tests (few values exactly at the CPU limit; the note for an
+    unclassified last stretch without an idle run; node names in the
+    readout of the timeline); with those tests all 47 are killed.
 
 Not verified: real telemetry from a production cluster; Grafana 12.4; the
 Docker Compose E2E suite (`make test-integration` needs a Docker daemon);

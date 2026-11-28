@@ -439,7 +439,9 @@ describe('JobPhasesSection', () => {
     // The same sentence is in the readout of the timeline.
     const block = screen.getAllByTestId('phase-segment').find((element) => element.getAttribute('data-phase') === 'stalled')!;
     fireEvent.mouseEnter(block);
-    expect(screen.getByTestId('phase-readout')).toHaveTextContent(/Stalled \(GPUs idle\) · Every reporting GPU idle for (19|20)m; CPU load of the busiest node/);
+    expect(screen.getByTestId('phase-readout')).toHaveTextContent(
+      /Stalled \(GPUs idle\) · Every reporting GPU idle for (19|20)m; CPU load of the busiest node 0\.\d% \(node-a00[12]\); no storage write burst/
+    );
   });
 
   it('says on a checkpoint that lasts for the stall time what looks the same', async () => {
