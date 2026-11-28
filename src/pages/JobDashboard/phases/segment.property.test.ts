@@ -2,7 +2,7 @@
  * Properties of segmentPhases that must hold for every input, checked on
  * random inputs from a seeded generator (the same inputs on every run).
  */
-import { CPU_IDLE_MAX, CPU_NOISE_FLOOR, DEFAULT_PHASE_THRESHOLDS, quantile, segmentPhases } from './segment';
+import { CPU_IDLE_MAX, CPU_NOISE_FLOOR, DEFAULT_PHASE_THRESHOLDS, MAX_MISSING_CPU_NODES, quantile, segmentPhases } from './segment';
 import { PhaseInput, PhaseResult, PhaseSignals, PhaseThresholds, SIGNAL_NAMES, SignalMatrix } from './types';
 
 const CASES = 200;
@@ -26,6 +26,8 @@ interface RandomCase {
 /**
  * A job as runs of GPU regimes per node (working, low, idle, no telemetry),
  * with noise, and optional CPU, write and network series with their own gaps.
+ * In a part of the jobs every node goes idle at the same time, and the node
+ * exporter of one node is silent for a time.
  */
 function randomCase(seed: number): RandomCase {
   const random = createRandom(seed);
@@ -88,7 +90,7 @@ function randomCase(seed: number): RandomCase {
   if (keep()) {
     signals.network = auxiliary(0, 1e8);
   }
-  return {
+  const testCase: RandomCase = {
     input: { startSec: 1_750_000_000 + Math.floor(random() * 1000) * stepSec, stepSec, bucketCount, nodeCount, signals },
     thresholds: {
       idleGpuUtilizationPercent: 5,
@@ -96,6 +98,25 @@ function randomCase(seed: number): RandomCase {
       checkpointMinWriteBytesPerSecond: [0, 1024 * 1024][Math.floor(random() * 2)],
     },
   };
+  // In a part of the jobs the GPUs of every node go idle at the same time, as in a hang of the job.
+  if (random() < 0.4) {
+    const from = Math.floor(random() * bucketCount);
+    const to = Math.min(bucketCount, from + 5 + Math.floor(random() * 40));
+    for (let node = 0; node < nodeCount; node++) {
+      for (let bucket = from; bucket < to; bucket++) {
+        gpuPower[node][bucket] = idleWatts * between(0.95, 1.05);
+        gpuUtilMean[node][bucket] = between(0, 2);
+        gpuUtilMax[node][bucket] = between(0, 5);
+      }
+    }
+  }
+  // In a part of the jobs the node exporter of one node is silent for a time, or the node has no CPU series at all.
+  if (signals.cpuBusy && random() < 0.4) {
+    const row = signals.cpuBusy[Math.floor(random() * nodeCount)];
+    const from = random() < 0.3 ? 0 : Math.floor(random() * bucketCount);
+    row.fill(NaN, from, from === 0 ? bucketCount : from + 1 + Math.floor(random() * 60));
+  }
+  return testCase;
 }
 
 function forEachCase(check: (testCase: RandomCase, result: PhaseResult, seed: number) => void): void {
@@ -236,16 +257,24 @@ describe('segmentPhases properties', () => {
     });
   });
 
-  /** The CPU load of the busiest node in the buckets [from, to): per node the median, over the nodes with a value in at least half of them. */
-  const busiestNode = (input: PhaseInput, from: number, to: number): number | null => {
-    let busiest: number | null = null;
-    for (const row of input.signals.cpuBusy ?? []) {
-      const values = Array.from(row.subarray(from, to)).filter(Number.isFinite);
-      if (values.length > 0 && 2 * values.length >= to - from) {
-        busiest = Math.max(busiest ?? -Infinity, medianOf(values));
+  /**
+   * The CPUs in the buckets [from, to), node by node. A node shows that it is
+   * idle with values in at least half of the buckets, and that it works with
+   * any values at all; a node that shows neither is missing.
+   */
+  const cpuOfRun = (input: PhaseInput, from: number, to: number, idleLimit: number) => {
+    const medians: Array<{ node: number; median: number; buckets: number }> = [];
+    const missing: number[] = [];
+    for (let node = 0; node < input.nodeCount; node++) {
+      const values = Array.from(input.signals.cpuBusy?.[node]?.subarray(from, to) ?? []).filter(Number.isFinite);
+      if (values.length === 0 || (2 * values.length < to - from && medianOf(values) < idleLimit)) {
+        missing.push(node);
+      } else {
+        medians.push({ node, median: medianOf(values), buckets: values.length });
       }
     }
-    return busiest;
+    const highest = Math.max(...medians.map((entry) => entry.median));
+    return { busiest: medians.find((entry) => entry.median === highest) ?? null, missing };
   };
   const isBurst = (input: PhaseInput, result: PhaseResult, bucket: number): boolean => {
     const rates = (input.signals.storageWrite ?? []).map((row) => row[bucket]).filter(Number.isFinite);
@@ -273,7 +302,12 @@ describe('segmentPhases properties', () => {
         const from = (run.fromSec - input.startSec) / input.stepSec;
         const to = from + run.bucketCount;
         // What it says is what the input holds.
-        expect(run.cpuBusiestNode).toBe(busiestNode(input, from, to));
+        const cpu = cpuOfRun(input, from, to, result.baselines.cpuIdleLimit);
+        expect(run.cpuBusiestNode).toBe(cpu.busiest?.median ?? null);
+        expect(run.cpuBusiestNodeIndex).toBe(cpu.busiest?.node ?? null);
+        expect(run.cpuBusiestNodeBuckets).toBe(cpu.busiest?.buckets ?? 0);
+        expect(run.cpuMissingNodeCount).toBe(cpu.missing.length);
+        expect(run.cpuMissingNodes).toEqual(cpu.missing.slice(0, MAX_MISSING_CPU_NODES));
         let bursts = 0;
         let known = 0;
         for (let bucket = from; bucket < to; bucket++) {
@@ -285,22 +319,36 @@ describe('segmentPhases properties', () => {
     });
   });
 
-  it('reports a stall only when the CPUs of every node were idle in the idle run, whatever the storage wrote', () => {
-    forEachCase((_, result) => {
+  it('reports a stall only when every node of the job shows idle CPUs in the idle run, whatever the storage wrote', () => {
+    let withoutValues = 0;
+    forEachCase(({ input }, result) => {
       expect(result.baselines.cpuIdleLimit).toBeGreaterThanOrEqual(CPU_NOISE_FLOOR);
       expect(result.baselines.cpuIdleLimit).toBeLessThanOrEqual(CPU_IDLE_MAX);
       for (const segment of result.segments) {
+        const run = segment.idleRun;
         if (segment.phase === 'stalled') {
-          expect(segment.idleRun).toBeDefined();
-          expect(segment.idleRun!.cpuBusiestNode).not.toBeNull();
-          expect(segment.idleRun!.cpuBusiestNode!).toBeLessThan(result.baselines.cpuIdleLimit);
-        } else if (segment.idleRun && segment.idleRun.cpuBusiestNode !== null && segment.phase !== 'checkpoint') {
+          expect(run).toBeDefined();
+          expect(run!.cpuBusiestNode).not.toBeNull();
+          expect(run!.cpuBusiestNode!).toBeLessThan(result.baselines.cpuIdleLimit);
+          // No node is left out: each one has CPU values in at least half of the buckets of the run.
+          expect(run!.cpuMissingNodeCount).toBe(0);
+          const from = (run!.fromSec - input.startSec) / input.stepSec;
+          for (const row of input.signals.cpuBusy!) {
+            const values = Array.from(row.subarray(from, from + run!.bucketCount)).filter(Number.isFinite);
+            expect(2 * values.length).toBeGreaterThanOrEqual(run!.bucketCount);
+            expect(medianOf(values)).toBeLessThan(result.baselines.cpuIdleLimit);
+          }
+        } else if (run && run.cpuBusiestNode !== null && segment.phase !== 'checkpoint') {
           // A long idle run with CPU telemetry that is not stalled: the CPUs were not idle, or a node did not report.
-          const busy = segment.idleRun.cpuBusiestNode >= result.baselines.cpuIdleLimit;
-          expect(busy || segment.reason === 'gpu-idle-partial-telemetry').toBe(true);
+          const busy = run.cpuBusiestNode >= result.baselines.cpuIdleLimit;
+          const cpuUnknown = run.cpuMissingNodeCount > 0 && segment.reason === 'gpu-idle-cpu-unknown';
+          expect(busy || cpuUnknown || segment.reason === 'gpu-idle-partial-telemetry').toBe(true);
+          withoutValues += !busy && cpuUnknown ? 1 : 0;
         }
       }
     });
+    // The random cases hold idle runs in which the nodes that report are idle and another node has no values.
+    expect(withoutValues).toBeGreaterThan(0);
   });
 
   it('reports a checkpoint only with a write burst: in the bucket, or in most of a long idle run with busy CPUs', () => {

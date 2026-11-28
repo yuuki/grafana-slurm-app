@@ -433,7 +433,9 @@ describe('JobPhasesSection', () => {
     await renderReady(item);
     fireEvent.click(screen.getByRole('button', { name: 'Stretches (5)' }));
     const stalled = screen.getAllByRole('row').find((row) => row.textContent?.includes('Stalled (GPUs idle)'))!;
-    expect(stalled).toHaveTextContent(/Every reporting GPU idle for (19|20)m; CPU load of the busiest node 0\.\d%; no storage write burst \(median [\d.]+ (B|KiB)\/s\)\./);
+    expect(stalled).toHaveTextContent(
+      /Every reporting GPU idle for (19|20)m; CPU load of the busiest node 0\.\d% \(node-a00[12]\); no storage write burst \(median [\d.]+ (B|KiB)\/s\)\./
+    );
     // The same sentence is in the readout of the timeline.
     const block = screen.getAllByTestId('phase-segment').find((element) => element.getAttribute('data-phase') === 'stalled')!;
     fireEvent.mouseEnter(block);
@@ -464,6 +466,12 @@ describe('JobPhasesSection', () => {
       screen.getByText(
         'GPUs below the working level, or idle for less than the stall time, together with a storage write burst. ' +
           'A longer idle stretch is a checkpoint only when the CPUs are not idle and the storage writes at burst level in more than half of it.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Every GPU idle for at least the stall time after the job had computed, and the CPUs of every node idle too, each node with the CPU values to show it. ' +
+          'Storage writes do not change this label; they are stated with the stretch.'
       )
     ).toBeInTheDocument();
 
@@ -506,8 +514,65 @@ describe('JobPhasesSection', () => {
     expect(alert).toHaveAttribute('data-severity', 'warning');
     expect(alert).toHaveTextContent(/Stalled now: every GPU of the job has been idle for 1\dm/);
     // The warning states what was seen in the idle run, with the storage writes.
-    expect(alert).toHaveTextContent(/Slurm records the job as running\. Every reporting GPU idle for 1\dm; CPU load of the busiest node 0\.\d%; no storage write burst/);
+    expect(alert).toHaveTextContent(
+      /Slurm records the job as running\. Every reporting GPU idle for 1\dm; CPU load of the busiest node 0\.\d% \(node-a00[12]\); no storage write burst/
+    );
     expect(screen.getByRole('list', { name: 'What the result covers' })).toHaveTextContent('The job is running: the result covers it up to');
+  });
+
+  describe('a node exporter that is silent while every GPU is idle', () => {
+    /** The client of the item without the CPU values of the first node in the last 25 minutes of the job. */
+    const silentNode = (item: Setup, endSec: number): MetricsClient => ({
+      instant: (expr, time) => item.client.instant(expr, time),
+      range: async (expr, start, end, step) => {
+        const series = await item.client.range(expr, start, end, step);
+        return expr.includes('node_cpu_seconds_total')
+          ? series.map((entry, node) => (node === 0 ? { ...entry, values: entry.values.filter(([time]) => time < endSec - 25 * MINUTE) } : entry))
+          : series;
+      },
+    });
+
+    it('does not warn that a running job is stalled, and says at the top what is not known', async () => {
+      const item = setup(syntheticSpec(STAGES), { job: { endTime: 0, state: 'RUNNING' } });
+      const synthetic = generateSyntheticJob(syntheticSpec(STAGES));
+      render(
+        <JobPhasesSection job={item.job} cluster={item.cluster} hookOptions={{ client: silentNode(item, synthetic.endSec), now: () => synthetic.endSec }} />
+      );
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveAttribute('data-severity', 'info');
+      expect(alert).toHaveTextContent('GPUs idle now, not reported as a stall');
+      expect(alert).toHaveTextContent(
+        /Slurm records the job as running\. Every GPU idle for the stall time, but one or more nodes of the job have no usable CPU load in the stretch, so a stall cannot be told from CPU-only work\. Every reporting GPU idle for 1\dm; CPU load of the busiest node 0\.\d% \(node-a002\); no usable CPU load on 1 of 2 nodes \(node-a001\); no storage write burst/
+      );
+      expect(screen.queryByText(/Stalled now/)).not.toBeInTheDocument();
+      const legend = within(screen.getByRole('list', { name: 'Time per phase' })).getAllByRole('listitem').map((entry) => entry.textContent);
+      expect(legend.some((text) => text?.includes('Stalled'))).toBe(false);
+      expect(legend.some((text) => text?.includes('Unclassified'))).toBe(true);
+    });
+
+    it('shows the stretch of a finished job as unclassified, with the node that has no CPU load, and without a note at the top', async () => {
+      const item = setup(syntheticSpec(STAGES));
+      const synthetic = generateSyntheticJob(syntheticSpec(STAGES));
+      render(<JobPhasesSection job={item.job} cluster={item.cluster} hookOptions={{ client: silentNode(item, synthetic.endSec), now: item.now }} />);
+      await screen.findAllByTestId('phase-segment');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /^Stretches \(\d+\)$/ }));
+      const rows = screen.getAllByRole('row').slice(1);
+      expect(rows.some((row) => row.textContent?.includes('Stalled (GPUs idle)'))).toBe(false);
+      const last = rows[rows.length - 1];
+      expect(last).toHaveTextContent('Unclassified');
+      expect(last).toHaveTextContent('one or more nodes of the job have no usable CPU load in the stretch');
+      expect(last).toHaveTextContent(/CPU load of the busiest node 0\.\d% \(node-a002\); no usable CPU load on 1 of 2 nodes \(node-a001\)/);
+    });
+
+    it('gives no note at the top for a running job whose GPUs work now', async () => {
+      const working = [stage('init', 6), stage('compute', 60)];
+      const item = setup(syntheticSpec(working), { job: { endTime: 0, state: 'RUNNING' } });
+      const synthetic = generateSyntheticJob(syntheticSpec(working));
+      render(<JobPhasesSection job={item.job} cluster={item.cluster} hookOptions={{ client: item.client, now: () => synthetic.endSec }} />);
+      await screen.findAllByTestId('phase-segment');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
   });
 
   it('gives no phases, with the reason, for a job that is too short', async () => {

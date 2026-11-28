@@ -20,6 +20,7 @@ import {
   formatNumber,
   formatSeconds,
   formatShares,
+  idleNowWithoutStall,
   markerColor,
   orderedTotals,
   PHASE_DEFINITIONS,
@@ -136,9 +137,9 @@ function segmentName(segment: PhaseSegment): string {
   return segment.reason ? `${PHASE_LABELS[segment.phase]}: ${REASON_TEXT[segment.reason]}` : PHASE_LABELS[segment.phase];
 }
 
-function describeSegment(segment: PhaseSegment): string {
+function describeSegment(segment: PhaseSegment, nodes: string[]): string {
   const base = `${formatTime(segment.fromSec)} to ${formatTime(segment.toSec)} · ${formatSeconds(segment.toSec - segment.fromSec)} · ${segmentName(segment)}`;
-  return segment.idleRun ? `${base} · ${describeIdleRun(segment.idleRun)}` : base;
+  return segment.idleRun ? `${base} · ${describeIdleRun(segment.idleRun, nodes)}` : base;
 }
 
 /**
@@ -218,9 +219,9 @@ function markBackground(mark: TimelineMark, isDark: boolean): React.CSSPropertie
   return { backgroundImage: `linear-gradient(to top, ${stops.join(', ')}), ${phaseBackground('no-data', isDark)}` };
 }
 
-function describeMark(mark: TimelineMark): string {
+function describeMark(mark: TimelineMark, nodes: string[]): string {
   if (mark.segments.length === 1) {
-    return describeSegment(mark.segments[0]);
+    return describeSegment(mark.segments[0], nodes);
   }
   return `${formatTime(mark.fromSec)} to ${formatTime(mark.toSec)} · ${formatSeconds(mark.toSec - mark.fromSec)} · ${describeMixedMark(mark)}`;
 }
@@ -291,7 +292,7 @@ function Timeline({ analysis, styles, isDark, onZoom }: ViewProps & { onZoom?: (
         <span>{formatTime(window.endSec)}</span>
       </div>
       <div className={hoveredMark ? styles.readout : `${styles.readout} ${styles.secondary}`} data-testid="phase-readout">
-        {hoveredMark ? describeMark(hoveredMark) : hint}
+        {hoveredMark ? describeMark(hoveredMark, analysis.nodes) : hint}
       </div>
       {lanes.length > 0 && (
         <div className={styles.secondary} data-testid="phase-marker-note">
@@ -430,7 +431,7 @@ function StretchTable({ analysis, styles, isDark, onZoom, onDraftLabel }: Stretc
                   {PHASE_LABELS[segment.phase]}
                 </span>
                 {segment.reason && <div className={styles.secondary}>{REASON_TEXT[segment.reason]}</div>}
-                {segment.idleRun && <div className={styles.secondary}>{describeIdleRun(segment.idleRun)}</div>}
+                {segment.idleRun && <div className={styles.secondary}>{describeIdleRun(segment.idleRun, analysis.nodes)}</div>}
               </td>
               <td>
                 <div className={styles.actions}>
@@ -552,6 +553,7 @@ function PhaseResult({ analysis, onZoom, onDraftLabel }: { analysis: JobPhasesAn
   const view: ViewProps = { analysis, styles, isDark };
   const window = describeWindow(analysis);
   const stalledNow = stalledNowSeconds(analysis);
+  const idleNow = idleNowWithoutStall(analysis);
   const lastIdleRun = analysis.result.segments[analysis.result.segments.length - 1]?.idleRun;
   const notes = useMemo(() => [...buildCoverageNotes(analysis), ...buildLimitNotes(analysis)], [analysis]);
   const findings = nodeFindingLines(analysis);
@@ -559,8 +561,13 @@ function PhaseResult({ analysis, onZoom, onDraftLabel }: { analysis: JobPhasesAn
     <>
       {stalledNow !== null && (
         <Alert severity="warning" title={`Stalled now: every GPU of the job has been idle for ${formatSeconds(stalledNow)}`}>
-          Slurm records the job as running. {lastIdleRun ? `${describeIdleRun(lastIdleRun)} ` : ''}See the CPU load and the rates of the
+          Slurm records the job as running. {lastIdleRun ? `${describeIdleRun(lastIdleRun, analysis.nodes)} ` : ''}See the CPU load and the rates of the
           Stalled row below before you conclude that it hangs.
+        </Alert>
+      )}
+      {idleNow?.idleRun && idleNow.reason && (
+        <Alert severity="info" title="GPUs idle now, not reported as a stall">
+          Slurm records the job as running. {REASON_TEXT[idleNow.reason]}. {describeIdleRun(idleNow.idleRun, analysis.nodes)}
         </Alert>
       )}
       <Breakdown {...view} />

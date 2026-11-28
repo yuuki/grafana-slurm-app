@@ -100,7 +100,18 @@ describe('segmentPhases: the four phases', () => {
         fromSec: START + 2220,
         toSec: START + 3120,
         // What was seen in the idle run: 15 minutes, CPUs at 0.4 % on the busiest node, no write.
-        idleRun: { fromSec: START + 2220, toSec: START + 3120, bucketCount: 15, writeBurstBuckets: 0, storageWriteBytesPerSecond: 0, cpuBusiestNode: 0.004 },
+        idleRun: {
+          fromSec: START + 2220,
+          toSec: START + 3120,
+          bucketCount: 15,
+          writeBurstBuckets: 0,
+          storageWriteBytesPerSecond: 0,
+          cpuBusiestNode: 0.004,
+          cpuBusiestNodeIndex: 0,
+          cpuBusiestNodeBuckets: 15,
+          cpuMissingNodeCount: 0,
+          cpuMissingNodes: [],
+        },
       },
     ]);
   });
@@ -479,7 +490,18 @@ describe('segmentPhases: writes inside an idle run', () => {
       phase: 'stalled',
       fromSec: START + 2400,
       toSec: START + 4800,
-      idleRun: { fromSec: START + 2400, toSec: START + 4800, bucketCount: 40, writeBurstBuckets: 40, storageWriteBytesPerSecond: 2 * MIB, cpuBusiestNode: 0.004 },
+      idleRun: {
+        fromSec: START + 2400,
+        toSec: START + 4800,
+        bucketCount: 40,
+        writeBurstBuckets: 40,
+        storageWriteBytesPerSecond: 2 * MIB,
+        cpuBusiestNode: 0.004,
+        cpuBusiestNodeIndex: 0,
+        cpuBusiestNodeBuckets: 40,
+        cpuMissingNodeCount: 0,
+        cpuMissingNodes: [],
+      },
     });
   });
 
@@ -662,16 +684,89 @@ describe('segmentPhases: a stall needs idle CPUs', () => {
     expect(result.segments[1].idleRun?.cpuBusiestNode).toBe(0.004);
   });
 
-  it('judges on the nodes that have CPU values in at least half of the stretch', () => {
-    // Node 2 has CPU values in 9 of 20 idle buckets, all busy: too few to count. Node 1 is idle.
-    const cpu = [
-      Float64Array.from([...Array(10).fill(0.2), ...Array(20).fill(0.004)]),
-      Float64Array.from([...Array(10).fill(0.2), ...Array(9).fill(0.6), ...Array(11).fill(NaN)]),
-    ];
-    expect(letters(segmentPhases(buildInput([gpu, gpu], { cpuBusy: cpu })).labels)).toBe(stalled);
-    // With 10 of 20 it counts, and the job is not stalled.
-    cpu[1] = Float64Array.from([...Array(10).fill(0.2), ...Array(10).fill(0.6), ...Array(10).fill(NaN)]);
-    expect(letters(segmentPhases(buildInput([gpu, gpu], { cpuBusy: cpu })).labels)).toBe(busy);
+  describe('a node without usable CPU values in the idle run', () => {
+    // Two nodes: compute for 10 minutes, then every GPU idle for 20. Node 1 is idle on its CPUs.
+    const idleNode = () => Float64Array.from([...Array(10).fill(0.2), ...Array(20).fill(0.004)]);
+    /** Node 2 with the given CPU values in the 20 idle buckets (NaN: no value). */
+    const second = (idleValues: number[]) => Float64Array.from([...Array(10).fill(0.2), ...idleValues]);
+    const run = (idleValues: number[]) => segmentPhases(buildInput([gpu, gpu], { cpuBusy: [idleNode(), second(idleValues)] }));
+    const unknown = [{ reason: 'gpu-idle-cpu-unknown', seconds: 1200, segmentCount: 1 }];
+
+    it('is not a stall when one node has no CPU value in the run: the node may work on its CPUs', () => {
+      // The node exporter of node 2 does not answer while the GPUs are idle. What the node does is not known.
+      const result = run(Array(20).fill(NaN));
+      expect(letters(result.labels)).toBe(busy);
+      expect(result.unclassifiedReasons).toEqual(unknown);
+      expect(result.segments[1].idleRun).toMatchObject({
+        bucketCount: 20,
+        cpuBusiestNode: 0.004,
+        cpuBusiestNodeIndex: 0,
+        cpuBusiestNodeBuckets: 20,
+        cpuMissingNodeCount: 1,
+        cpuMissingNodes: [1],
+      });
+    });
+
+    it('is a stall with the same idle node when the second node has its values and is idle too (the control)', () => {
+      const result = run(Array(20).fill(0.004));
+      expect(letters(result.labels)).toBe(stalled);
+      expect(result.segments[1].idleRun).toMatchObject({ cpuMissingNodeCount: 0, cpuMissingNodes: [] });
+    });
+
+    it('is "CPUs not idle" when the second node has its values and works (the control)', () => {
+      const result = run(Array(20).fill(0.5));
+      expect(letters(result.labels)).toBe(busy);
+      expect(result.unclassifiedReasons[0].reason).toBe('gpu-idle-cpu-busy');
+      expect(result.segments[1].idleRun).toMatchObject({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 1, cpuMissingNodeCount: 0 });
+    });
+
+    it('needs values in at least half of the run to call a node idle', () => {
+      // Idle values in 9 of 20 buckets: too few to say that the node was idle.
+      const nine = run([...Array(9).fill(0.004), ...Array(11).fill(NaN)]);
+      expect(nine.unclassifiedReasons).toEqual(unknown);
+      expect(nine.segments[1].idleRun).toMatchObject({ cpuMissingNodeCount: 1, cpuMissingNodes: [1] });
+      // In 10 of 20: enough.
+      expect(letters(run([...Array(10).fill(0.004), ...Array(10).fill(NaN)]).labels)).toBe(stalled);
+    });
+
+    it('takes the few values a node has as evidence that it works, whatever their number', () => {
+      // The exporter answers in 6 of 20 buckets, and the node is at 50 % in each: not a stall, and the reason is the CPU load.
+      const few = run([0.5, 0.5, NaN, NaN, NaN, 0.5, 0.5, NaN, NaN, NaN, 0.5, 0.5, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN]);
+      expect(letters(few.labels)).toBe(busy);
+      expect(few.unclassifiedReasons[0].reason).toBe('gpu-idle-cpu-busy');
+      expect(few.segments[1].idleRun).toMatchObject({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 1, cpuBusiestNodeBuckets: 6, cpuMissingNodeCount: 0 });
+      // One value is evidence too.
+      expect(run([0.5, ...Array(19).fill(NaN)]).unclassifiedReasons[0].reason).toBe('gpu-idle-cpu-busy');
+    });
+
+    it('is not a stall when a node has no CPU series at all', () => {
+      const noSeries = new Float64Array(30).fill(NaN);
+      const result = segmentPhases(buildInput([gpu, gpu], { cpuBusy: [idleNode(), noSeries] }));
+      expect(letters(result.labels)).toBe(busy);
+      expect(result.unclassifiedReasons).toEqual(unknown);
+      // With busy CPUs on the node that has the series, the reason is the CPU load, whatever is missing.
+      const busyFirst = segmentPhases(buildInput([gpu, gpu], { cpuBusy: [second(Array(20).fill(0.5)), noSeries] }));
+      expect(busyFirst.unclassifiedReasons[0].reason).toBe('gpu-idle-cpu-busy');
+      expect(busyFirst.segments[1].idleRun).toMatchObject({ cpuBusiestNodeIndex: 0, cpuMissingNodeCount: 1, cpuMissingNodes: [1] });
+    });
+
+    it('counts every node without values and names the first five', () => {
+      const nodes = Array.from({ length: 12 }, () => gpu);
+      const cpu = nodes.map((_, node) => (node % 3 === 0 ? idleNode() : second(Array(20).fill(NaN))));
+      const result = segmentPhases(buildInput(nodes, { cpuBusy: cpu }));
+      expect(letters(result.labels)).toBe(busy);
+      expect(result.segments[1].idleRun).toMatchObject({ cpuMissingNodeCount: 8, cpuMissingNodes: [1, 2, 4, 5, 7] });
+    });
+
+    it('is a checkpoint with busy CPUs and writes, also when another node has no CPU values', () => {
+      const write = onFirstNode([...Array(10).fill(0), ...Array(20).fill(80 * MIB)], 2);
+      const result = segmentPhases(buildInput([gpu, gpu], { storageWrite: write, cpuBusy: [second(Array(20).fill(0.5)), second(Array(20).fill(NaN))] }));
+      expect(letters(result.labels)).toBe(repeat('C', 10) + repeat('K', 20));
+      // With idle CPUs on the node that reports, the writes do not make it a checkpoint, and the missing node not a stall.
+      const idle = segmentPhases(buildInput([gpu, gpu], { storageWrite: write, cpuBusy: [idleNode(), second(Array(20).fill(NaN))] }));
+      expect(letters(idle.labels)).toBe(busy);
+      expect(idle.unclassifiedReasons).toEqual(unknown);
+    });
   });
 });
 

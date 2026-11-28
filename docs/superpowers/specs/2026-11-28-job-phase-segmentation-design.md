@@ -241,10 +241,36 @@ must not read as idle.
   small compute-time load is noise. An earlier version asked only for "less
   busy than during compute": post-processing at 54% after compute at 60%
   was a stall. Without CPU telemetry no stall is reported, because idle
-  CPUs cannot be shown.
+  CPUs cannot be shown; the same holds for one node without it.
   - The busiest node, not the mean over the nodes: work on one node of 64
     at 40% CPU leaves the mean at 1%. The median per node first, so that a
     short burst on a different node in every bucket does not add up.
+  - Every node must show it. A node shows idle CPUs only with CPU values
+    in at least half of the buckets of the run. A node with fewer values
+    and no busy median has a CPU load that is not known
+    (`IdleRunInfo.cpuMissingNodeCount`, `cpuMissingNodes`), and one such
+    node makes the run unclassified ("one or more nodes of the job have no
+    usable CPU load"). An earlier version left such nodes out of the
+    comparison without a word, as long as one node had values: with two
+    nodes, one idle and one that worked at 50% CPU while its node exporter
+    was silent, the run was "Stalled", the text named the idle node as the
+    busiest, and a running job got the warning. The GPU side already
+    refused to call idle what did not report; the CPU side now does the
+    same. The stretch names the busiest node and up to five nodes without
+    usable CPU load (`MAX_MISSING_CPU_NODES`), and counts the rest.
+  - A node shows busy CPUs with any number of values: a median at or above
+    the limit over the values it has. A node exporter that answers in two
+    minutes of every five gives a rate in fewer than half of the buckets
+    on Prometheus and in more on VictoriaMetrics. With "at least half" on
+    both sides of the rule, the two backends gave different reasons, and
+    before this rule different labels; evidence of work does not need the
+    coverage that evidence of idleness needs. The stretch states on how
+    many buckets such a load was read.
+  - The price: a real stall is not reported while the node exporter of one
+    node is silent. For a running job the page then shows the note "GPUs
+    idle now, not reported as a stall" with the reason and what was seen
+    (`idleNowWithoutStall`), in the place of the stall warning, so that
+    idle GPUs without a warning are not read as "the job works".
   - Two limits remain, and they have one cause: the CPU load of a node is
     the mean over its cores. Work on 2 of 256 cores (0.78%) or one thread
     on 64 cores (1.56%) after compute at 40% is under the limit and reads
@@ -674,7 +700,13 @@ the build environment).
   mean over the cores; the busiest core is not read). A hang that spins on
   the CPUs is unclassified, not stalled.
 - **A cluster without a CPU series gets no stall at all**: idle GPUs stay
-  unclassified with the reason "too little CPU telemetry".
+  unclassified with the reason "one or more nodes of the job have no usable
+  CPU load".
+- **A real stall is not reported while one node's CPU load is not known**
+  (decision 5): a silent node exporter on one node of the job, values out
+  of range in more than half of the idle run, or a node without a CPU
+  series. The run is unclassified, the stretch names the node, and a
+  running job gets a note instead of the stall warning.
 - **A hang that keeps GPU utilization above the idle threshold** is not
   idle. It is unclassified (GPUs low) while the job's working level comes
   from real compute, and it reads as compute when it fills more than nine

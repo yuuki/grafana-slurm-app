@@ -384,19 +384,39 @@ function labelBucket(bucket: number, context: LabelContext): [PhaseId, Unclassif
   return bucket < context.firstCompute ? ['init', undefined] : labelDip(bucket, context);
 }
 
+/** The most nodes without usable CPU load that an idle run names; the count is always complete. */
+export const MAX_MISSING_CPU_NODES = 5;
+
+interface RunCpu {
+  busiest: number | null;
+  busiestIndex: number | null;
+  busiestBuckets: number;
+  missing: number[];
+}
+
 /**
- * The CPU load of the busiest node in a run of buckets: per node the median
- * over the run, then the highest of the nodes. Null when no node has a CPU
- * value in at least half of the buckets: a stall is not concluded from CPU
- * telemetry that is missing.
+ * The CPU load of the nodes in a run of buckets, node by node: per node the
+ * median of the values it has in the run.
+ *
+ * - A node shows idle CPUs only with values in at least half of the buckets
+ *   and a median below the limit. Idle is a claim that needs the data.
+ * - A node shows busy CPUs with any values whose median is at the limit or
+ *   above. The values a node has are evidence enough against a stall, and
+ *   they do not depend on how the backend fills a rate when the exporter
+ *   answers now and then.
+ * - Every other node is missing: too few values to say that it was idle.
+ *   One missing node keeps the run from being a stall, like a node without
+ *   GPU telemetry does. A version that left such nodes out reported a stall
+ *   with "CPUs of every node idle" while a node whose exporter was silent
+ *   worked on its CPUs.
  *
  * The busiest node, not the mean of the nodes: work on one node of many
  * (the first rank that post-processes) keeps that node busy and leaves the
  * mean near zero. The median per node first, so that a short burst on a
  * different node in every bucket (a health check) does not add up to "busy".
  */
-function busiestNodeCpu(from: number, to: number, input: PhaseInput): number | null {
-  let busiest: number | null = null;
+function runCpu(from: number, to: number, input: PhaseInput, idleLimit: number): RunCpu {
+  const result: RunCpu = { busiest: null, busiestIndex: null, busiestBuckets: 0, missing: [] };
   for (let node = 0; node < input.nodeCount; node++) {
     const values: number[] = [];
     for (let bucket = from; bucket < to; bucket++) {
@@ -406,11 +426,16 @@ function busiestNodeCpu(from: number, to: number, input: PhaseInput): number | n
       }
     }
     const median = quantile(values, 0.5);
-    if (median !== null && 2 * values.length >= to - from) {
-      busiest = busiest === null ? median : Math.max(busiest, median);
+    const covered = 2 * values.length >= to - from;
+    if (median === null || (!covered && median < idleLimit)) {
+      result.missing.push(node);
+    } else if (result.busiest === null || median > result.busiest) {
+      result.busiest = median;
+      result.busiestIndex = node;
+      result.busiestBuckets = values.length;
     }
   }
-  return busiest;
+  return result;
 }
 
 /** What was seen in an idle run of the stall time; every stretch of the run carries it. */
@@ -422,13 +447,18 @@ function describeIdleRun(from: number, to: number, context: LabelContext): IdleR
     known += burst === undefined ? 0 : 1;
     bursts += burst ? 1 : 0;
   }
+  const cpu = runCpu(from, to, context.input, context.cpuIdleLimit);
   return {
     fromSec: context.input.startSec + from * context.stepSec,
     toSec: context.input.startSec + to * context.stepSec,
     bucketCount: to - from,
     writeBurstBuckets: known > 0 ? bursts : null,
     storageWriteBytesPerSecond: medianOfRun(context.storageWrite, from, to),
-    cpuBusiestNode: busiestNodeCpu(from, to, context.input),
+    cpuBusiestNode: cpu.busiest,
+    cpuBusiestNodeIndex: cpu.busiestIndex,
+    cpuBusiestNodeBuckets: cpu.busiestBuckets,
+    cpuMissingNodeCount: cpu.missing.length,
+    cpuMissingNodes: cpu.missing.slice(0, MAX_MISSING_CPU_NODES),
   };
 }
 
@@ -440,15 +470,19 @@ function describeIdleRun(from: number, to: number, context: LabelContext): IdleR
  * checkpoint where the write rate shows a burst). A run of the stall time is
  * decided as a whole, first by the CPUs:
  *
- * - CPUs idle on every node: stalled, whatever the disks do. Every GPU and
- *   every CPU idle for that long is what "stalled" names. The writes of the
+ * - CPUs idle on every node, and every node has the CPU values to show it:
+ *   stalled, whatever the disks do. Every GPU and every CPU idle for that
+ *   long is what "stalled" names. The writes of the
  *   job and the writes of anything else on the node cannot be told apart,
  *   and a version that called such a run a checkpoint when most of its
  *   buckets had writes hid real hangs behind an error log of 2 MiB/s.
  * - CPUs not idle, and a write burst in more than half of the buckets:
  *   checkpoint / storage I/O. Something works and writes. No stall is lost
  *   by this label: with busy CPUs the run is not a stall anyway.
- * - CPUs not idle otherwise, or unknown: unclassified, with the reason.
+ * - CPUs not idle otherwise: unclassified, with the reason.
+ * - No node shows busy CPUs, but one or more nodes have too few CPU values
+ *   to show idle ones (runCpu): unclassified, with that reason. The page
+ *   must not state "CPUs of every node idle" for a node it did not measure.
  *
  * Every stretch of the run carries what was seen (IdleRunInfo), so the page
  * states the idle time and the writes whatever the label. A bucket is
@@ -468,10 +502,10 @@ function resolveIdleRun(from: number, to: number, labels: Labels, context: Label
       label = 'checkpoint';
     } else if (context.jobStates[bucket] === JOB_IDLE_REPORTING) {
       reason = 'gpu-idle-partial-telemetry';
-    } else if (run.cpuBusiestNode === null) {
-      reason = 'gpu-idle-cpu-unknown';
     } else if (cpuBusy) {
       reason = 'gpu-idle-cpu-busy';
+    } else if (run.cpuMissingNodeCount > 0) {
+      reason = 'gpu-idle-cpu-unknown';
     } else {
       label = 'stalled';
     }

@@ -5,6 +5,7 @@ import {
   buildLimitNotes,
   buildMarkerLanes,
   buildTimelineMarks,
+  describeIdleRun,
   describeMixedMark,
   describeNotComputed,
   describeWindow,
@@ -22,7 +23,7 @@ import {
   TimelineMark,
 } from './present';
 import { segmentPhases } from './segment';
-import { PHASE_ORDER, PhaseId, PhaseSegment, PhaseTotal, UNCLASSIFIED_REASONS } from './types';
+import { IdleRunInfo, PHASE_ORDER, PhaseId, PhaseSegment, PhaseTotal, UNCLASSIFIED_REASONS } from './types';
 
 function total(phase: PhaseId, share: number): PhaseTotal {
   return {
@@ -164,6 +165,87 @@ describe('texts', () => {
     for (const phase of PHASE_ORDER) {
       expect(draftLabel(phase, undefined).category).toMatch(/^phase-[a-z-]+$/);
     }
+  });
+});
+
+describe('describeIdleRun', () => {
+  const NODES = ['node-a001', 'node-a002'];
+  /** An idle run of 30 one-minute buckets on two nodes; node-a002 is the busier one, at 0.4 % CPU, and nothing is written. */
+  const run = (overrides: Partial<IdleRunInfo> = {}): IdleRunInfo => ({
+    fromSec: 1_750_000_020,
+    toSec: 1_750_000_020 + 1800,
+    bucketCount: 30,
+    writeBurstBuckets: 0,
+    storageWriteBytesPerSecond: 0,
+    cpuBusiestNode: 0.004,
+    cpuBusiestNodeIndex: 1,
+    cpuBusiestNodeBuckets: 30,
+    cpuMissingNodeCount: 0,
+    cpuMissingNodes: [],
+    ...overrides,
+  });
+  const START = 'Every reporting GPU idle for 30m; CPU load of the busiest node 0.4% (node-a002); ';
+
+  it('says how long the GPUs were idle, names the busiest node with its CPU load, and states the writes', () => {
+    expect(describeIdleRun(run(), NODES)).toBe(`${START}no storage write burst (median 0 B/s).`);
+    expect(describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0 }), NODES)).toBe(
+      'Every reporting GPU idle for 30m; CPU load of the busiest node 50% (node-a001); no storage write burst (median 0 B/s).'
+    );
+  });
+
+  it('says how many nodes of the job have no usable CPU load, and names them', () => {
+    expect(describeIdleRun(run({ cpuBusiestNodeIndex: 1, cpuMissingNodeCount: 1, cpuMissingNodes: [0] }), NODES)).toBe(
+      'Every reporting GPU idle for 30m; CPU load of the busiest node 0.4% (node-a002); no usable CPU load on 1 of 2 nodes (node-a001); ' +
+        'no storage write burst (median 0 B/s).'
+    );
+    // No node has usable values: there is no busiest node to name.
+    const none = { cpuBusiestNode: null, cpuBusiestNodeIndex: null, cpuBusiestNodeBuckets: 0 };
+    expect(describeIdleRun(run({ ...none, cpuMissingNodeCount: 2, cpuMissingNodes: [0, 1] }), NODES)).toBe(
+      'Every reporting GPU idle for 30m; no usable CPU load on 2 of 2 nodes (node-a001, node-a002); no storage write burst (median 0 B/s).'
+    );
+    expect(describeIdleRun(run({ ...none, cpuMissingNodeCount: 1, cpuMissingNodes: [0] }), ['node-a001'])).toBe(
+      'Every reporting GPU idle for 30m; no usable CPU load on 1 of 1 node (node-a001); no storage write burst (median 0 B/s).'
+    );
+  });
+
+  it('names at most the nodes that the result lists and counts the others', () => {
+    const many = Array.from({ length: 64 }, (_, index) => `node-a${String(index + 1).padStart(3, '0')}`);
+    const text = describeIdleRun(run({ cpuBusiestNodeIndex: 63, cpuMissingNodeCount: 8, cpuMissingNodes: [1, 2, 4, 5, 7] }), many);
+    expect(text).toContain('CPU load of the busiest node 0.4% (node-a064); no usable CPU load on 8 of 64 nodes (node-a002, node-a003, node-a005, node-a006, node-a008 and 3 more); ');
+    // Exactly as many as are listed: no "and 0 more".
+    const five = describeIdleRun(run({ cpuBusiestNodeIndex: 63, cpuMissingNodeCount: 5, cpuMissingNodes: [1, 2, 4, 5, 7] }), many);
+    expect(five).toContain('no usable CPU load on 5 of 64 nodes (node-a002, node-a003, node-a005, node-a006, node-a008); ');
+  });
+
+  it('says on how many buckets the busiest node is judged when it has values in fewer than half of them', () => {
+    const thin = describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0, cpuBusiestNodeBuckets: 14 }), NODES);
+    expect(thin).toContain('CPU load of the busiest node 50% (node-a001, values in 14 of 30 buckets); ');
+    // Half of the buckets is enough to say nothing.
+    const half = describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0, cpuBusiestNodeBuckets: 15 }), NODES);
+    expect(half).toContain('CPU load of the busiest node 50% (node-a001); ');
+  });
+
+  it('describes the idle run of a real result: one node of two without CPU values', () => {
+    const row = (letters: string, working: number, idle: number) => Float64Array.from([...letters].map((letter) => (letter === 'W' ? working : idle)));
+    const gpu = 'WWWWWWWWWWiiiiiiiiiiiiiiiiiiii';
+    const silent = Float64Array.from([...gpu].map((letter) => (letter === 'W' ? 0.2 : NaN)));
+    const result = segmentPhases({
+      startSec: 1200,
+      stepSec: 60,
+      bucketCount: gpu.length,
+      nodeCount: 2,
+      signals: {
+        gpuPower: [row(gpu, 300, 60), row(gpu, 300, 60)],
+        gpuUtilMean: [row(gpu, 95, 0), row(gpu, 95, 0)],
+        gpuUtilMax: [row(gpu, 100, 0), row(gpu, 100, 0)],
+        cpuBusy: [silent, row(gpu, 0.2, 0.005)],
+      },
+    });
+    expect(result.segments.map((segment) => segment.phase)).toEqual(['compute', 'unclassified']);
+    expect(result.segments[1].reason).toBe('gpu-idle-cpu-unknown');
+    expect(describeIdleRun(result.segments[1].idleRun!, NODES)).toBe(
+      'Every reporting GPU idle for 20m; CPU load of the busiest node 0.5% (node-a002); no usable CPU load on 1 of 2 nodes (node-a001); storage write rate unknown.'
+    );
   });
 });
 
@@ -332,7 +414,7 @@ describe('what the result is based on', () => {
     analysis.signals[4] = { signal: 'storageWrite', metrics: ['node_disk_written_bytes_total'], status: 'ok', coverage: 0.5 };
     analysis.signals[5] = { signal: 'network', metrics: ['node_network_receive_bytes_total'], status: 'ok', coverage: 0.1 };
     expect(buildLimitNotes(analysis)).toEqual([
-      'CPU load has usable values in only 89% of the node buckets. An idle stretch with CPU values in fewer than half of its buckets is not reported as a stall.',
+      'CPU load has usable values in only 89% of the node buckets. An idle stretch in which a node has CPU values in fewer than half of the buckets is not reported as a stall.',
       'Storage write rate has usable values in only 50% of the node buckets. A GPU dip in a bucket without any write sample is unclassified, and the write rate counts only the nodes that report.',
     ]);
     analysis.signals[3].coverage = 0.9;

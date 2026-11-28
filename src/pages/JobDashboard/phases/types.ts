@@ -22,7 +22,7 @@ export type UnclassifiedReason =
   | 'gpu-low-write-unknown'
   /** Every GPU idle for the stall time, but the CPUs of at least one node were not idle. */
   | 'gpu-idle-cpu-busy'
-  /** Every GPU idle for the stall time, but no node has CPU telemetry in at least half of the stretch. */
+  /** Every GPU idle for the stall time and no node shows busy CPUs, but one or more nodes have too few CPU values in the stretch. */
   | 'gpu-idle-cpu-unknown'
   /** Every reporting GPU idle for the stall time, but some nodes of the job report nothing. */
   | 'gpu-idle-partial-telemetry'
@@ -122,8 +122,18 @@ export interface IdleRunInfo {
   writeBurstBuckets: number | null;
   /** Median storage write rate of the run, added over the job's nodes; null when unknown. */
   storageWriteBytesPerSecond: number | null;
-  /** CPU load of the busiest node (per node the median over the run); null with too little CPU telemetry. */
+  /**
+   * CPU load of the busiest node, per node the median of its values in the run; null when no node
+   * counts. A node counts with values in at least half of the buckets, or with any values whose
+   * median is at the idle limit or above.
+   */
   cpuBusiestNode: number | null;
+  /** Index of that node, and the buckets of the run in which it has a CPU value. */
+  cpuBusiestNodeIndex: number | null;
+  cpuBusiestNodeBuckets: number;
+  /** Nodes of the job with too few CPU values in the run to show idle CPUs: their number, and the first of them. */
+  cpuMissingNodeCount: number;
+  cpuMissingNodes: number[];
 }
 
 /** Medians over the buckets of a phase (job-level values per bucket); null when no bucket has the signal. */

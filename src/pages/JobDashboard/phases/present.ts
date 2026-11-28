@@ -24,7 +24,8 @@ export const PHASE_DEFINITIONS: Record<PhaseId, string> = {
     'GPUs below the working level, or idle for less than the stall time, together with a storage write burst. ' +
     'A longer idle stretch is a checkpoint only when the CPUs are not idle and the storage writes at burst level in more than half of it.',
   stalled:
-    'Every GPU idle for at least the stall time after the job had computed, and the CPUs of every node idle too. Storage writes do not change this label; they are stated with the stretch.',
+    'Every GPU idle for at least the stall time after the job had computed, and the CPUs of every node idle too, each node with the CPU values to show it. ' +
+    'Storage writes do not change this label; they are stated with the stretch.',
   unclassified: 'GPU telemetry exists, but the stretch fits none of the four phases.',
   'no-data': 'No node reported GPU telemetry.',
 };
@@ -35,7 +36,8 @@ export const REASON_TEXT: Record<UnclassifiedReason, string> = {
   'gpu-low-write-unknown':
     'GPUs below the working level, or idle for less than the stall time; the storage write rate is unknown, so a checkpoint cannot be told',
   'gpu-idle-cpu-busy': 'Every GPU idle for the stall time, but the CPUs of at least one node were not idle: CPU-only work, or a hang that keeps CPUs busy',
-  'gpu-idle-cpu-unknown': 'Every GPU idle for the stall time, but the stretch has too little CPU telemetry to tell a stall from CPU-only work',
+  'gpu-idle-cpu-unknown':
+    'Every GPU idle for the stall time, but one or more nodes of the job have no usable CPU load in the stretch, so a stall cannot be told from CPU-only work',
   'gpu-idle-partial-telemetry': 'Every reporting GPU idle for the stall time, but not every node reported',
   'nodes-disagree': 'No majority: some nodes were at the working level, others were not',
   'partial-telemetry': 'At most half of the nodes reported GPU telemetry',
@@ -268,7 +270,7 @@ function coverageNote(report: SignalReport): string | null {
     `${SIGNAL_LABELS[report.signal]} has usable values in only ${Math.floor(100 * report.coverage)}% of the node buckets. ` +
     (report.signal === 'storageWrite'
       ? 'A GPU dip in a bucket without any write sample is unclassified, and the write rate counts only the nodes that report.'
-      : 'An idle stretch with CPU values in fewer than half of its buckets is not reported as a stall.')
+      : 'An idle stretch in which a node has CPU values in fewer than half of the buckets is not reported as a stall.')
   );
 }
 
@@ -372,24 +374,44 @@ export function describeNotComputed(outcome: Extract<JobPhasesOutcome, { state: 
 
 /**
  * What was seen in an idle run of the stall time, for every stretch of it:
- * how long every GPU was idle, the CPU load of the busiest node, and the
- * storage writes. The label of such a stretch never depends on the writes,
- * so the text carries them.
+ * how long every GPU was idle, the CPU load of the busiest node with its
+ * name, the nodes whose CPU load is not known, and the storage writes. The
+ * label of such a stretch never depends on the writes, so the text carries
+ * them. `nodes` are the names of the job's nodes, in the order of the analysis.
  */
-export function describeIdleRun(run: IdleRunInfo): string {
+export function describeIdleRun(run: IdleRunInfo, nodes: string[]): string {
   const idle = `Every reporting GPU idle for ${formatSeconds(run.toSec - run.fromSec)}`;
-  const cpu = run.cpuBusiestNode === null ? 'CPU load unknown' : `CPU load of the busiest node ${formatCpu(run.cpuBusiestNode)}`;
-  let writes: string;
-  if (run.writeBurstBuckets === null) {
-    writes = 'storage write rate unknown';
-  } else if (run.writeBurstBuckets === 0) {
-    writes = `no storage write burst (median ${formatByteRate(run.storageWriteBytesPerSecond)})`;
-  } else {
-    writes =
-      `storage writes at burst level in ${run.writeBurstBuckets} of ${run.bucketCount} buckets (median ${formatByteRate(run.storageWriteBytesPerSecond)}): ` +
-      'a long checkpoint with idle GPUs looks the same';
+  return `${idle}; ${describeRunCpu(run, nodes)}; ${describeRunWrites(run)}.`;
+}
+
+/** The CPU part of an idle run: the busiest node by name, and the nodes whose CPU load is not known. */
+function describeRunCpu(run: IdleRunInfo, nodes: string[]): string {
+  const parts: string[] = [];
+  if (run.cpuBusiestNode !== null && run.cpuBusiestNodeIndex !== null) {
+    // A node that is judged on few values says so: the load is that of the buckets it has.
+    const thin = 2 * run.cpuBusiestNodeBuckets < run.bucketCount ? `, values in ${run.cpuBusiestNodeBuckets} of ${run.bucketCount} buckets` : '';
+    parts.push(`CPU load of the busiest node ${formatCpu(run.cpuBusiestNode)} (${nodes[run.cpuBusiestNodeIndex]}${thin})`);
   }
-  return `${idle}; ${cpu}; ${writes}.`;
+  if (run.cpuMissingNodeCount > 0) {
+    const named = run.cpuMissingNodes.map((index) => nodes[index]);
+    const more = run.cpuMissingNodeCount - named.length;
+    const count = `${run.cpuMissingNodeCount} of ${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}`;
+    parts.push(`no usable CPU load on ${count} (${named.join(', ')}${more > 0 ? ` and ${more} more` : ''})`);
+  }
+  return parts.join('; ');
+}
+
+function describeRunWrites(run: IdleRunInfo): string {
+  if (run.writeBurstBuckets === null) {
+    return 'storage write rate unknown';
+  }
+  if (run.writeBurstBuckets === 0) {
+    return `no storage write burst (median ${formatByteRate(run.storageWriteBytesPerSecond)})`;
+  }
+  return (
+    `storage writes at burst level in ${run.writeBurstBuckets} of ${run.bucketCount} buckets (median ${formatByteRate(run.storageWriteBytesPerSecond)}): ` +
+    'a long checkpoint with idle GPUs looks the same'
+  );
 }
 
 export function orderedTotals(analysis: JobPhasesAnalysis): PhaseTotal[] {
@@ -411,6 +433,21 @@ export function stalledNowSeconds(analysis: JobPhasesAnalysis): number | null {
     return null;
   }
   return last.toSec - last.fromSec;
+}
+
+/**
+ * For a job that Slurm records as RUNNING: the stretch at the end of the
+ * window in which every reporting GPU has been idle for the stall time and
+ * which is not a stall, because the CPUs are not idle or because a node did
+ * not report; null otherwise. The page says why, so that idle GPUs without a
+ * stall warning are not read as "the job works".
+ */
+export function idleNowWithoutStall(analysis: JobPhasesAnalysis): PhaseSegment | null {
+  const last = analysis.result.segments[analysis.result.segments.length - 1];
+  if (!analysis.window.running || analysis.jobState !== 'RUNNING' || !last || last.phase !== 'unclassified' || !last.idleRun) {
+    return null;
+  }
+  return last;
 }
 
 /**

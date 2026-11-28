@@ -1,6 +1,7 @@
 import type { ClusterSummary, JobRecord } from '../../../api/types';
 import { analyzeJobPhases, JobPhasesAnalysis, JobPhasesOutcome, PhaseAnalysisAborted, PhaseQueryFailed, rateWindow } from './collect';
 import { MAX_NODES, POINT_BUDGET } from './plan';
+import { buildLimitNotes, describeIdleRun } from './present';
 import { MetricsClient, MetricsQueryError, PromInstantSample, PromRangeSeries } from './promClient';
 import { EffectivePhaseSettings, resolvePhaseSettings } from './settings';
 import { PhaseId } from './types';
@@ -580,6 +581,81 @@ describe('analyzeJobPhases: failures', () => {
     controller.abort();
     await expect(analyze(item, item.client, { signal: controller.signal })).rejects.toBeInstanceOf(PhaseAnalysisAborted);
     expect(item.client.calls).toEqual([]);
+  });
+});
+
+describe('analyzeJobPhases: a node without usable CPU values while every GPU is idle', () => {
+  // STAGES: 89 buckets of one minute on two nodes. In the last 20 minutes every GPU is idle, and so are the CPUs of both nodes.
+  type Points = Array<[number, number]>;
+  /** Changes the CPU values of the first node (node-a001); null removes its series. */
+  const withFirstNodeCpu = (client: MetricsClient, change: (values: Points) => Points | null) =>
+    withRange(client, (series, expr) => {
+      if (!expr.includes('node_cpu_seconds_total')) {
+        return series;
+      }
+      const values = change(series[0].values);
+      return values ? [{ ...series[0], values }, ...series.slice(1)] : series.slice(1);
+    });
+  const lastStretch = (analysis: JobPhasesAnalysis) => analysis.result.segments[analysis.result.segments.length - 1];
+  const cpuReport = (analysis: JobPhasesAnalysis) => analysis.signals.find((report) => report.signal === 'cpuBusy')!;
+  const notStalled = { phase: 'unclassified', reason: 'gpu-idle-cpu-unknown', idleRun: { cpuBusiestNodeIndex: 1, cpuMissingNodeCount: 1, cpuMissingNodes: [0] } };
+
+  it('reports the stall when the node exporters of both nodes answer (the control)', async () => {
+    const analysis = ready(await analyze(scenario(syntheticSpec(STAGES))));
+    expect(lastStretch(analysis)).toMatchObject({ phase: 'stalled', idleRun: { cpuMissingNodeCount: 0, cpuMissingNodes: [] } });
+    expect(seconds(analysis, 'stalled')).toBeGreaterThanOrEqual(19 * MINUTE);
+  });
+
+  it('reports no stall when the node exporter of one node does not answer in the idle stretch', async () => {
+    const item = scenario(syntheticSpec(STAGES));
+    const silentFrom = item.synthetic.endSec - 25 * MINUTE;
+    const analysis = ready(await analyze(item, withFirstNodeCpu(item.client, (values) => values.filter(([time]) => time < silentFrom))));
+    expect(cpuReport(analysis).status).toBe('ok');
+    expect(seconds(analysis, 'stalled')).toBe(0);
+    expect(lastStretch(analysis)).toMatchObject(notStalled);
+    expect(lastStretch(analysis).toSec - lastStretch(analysis).fromSec).toBeGreaterThanOrEqual(19 * MINUTE);
+    // The page names the node whose CPU load is not known, next to the node that is idle.
+    expect(describeIdleRun(lastStretch(analysis).idleRun!, analysis.nodes)).toMatch(
+      /^Every reporting GPU idle for (19|20)m; CPU load of the busiest node 0\.\d% \(node-a002\); no usable CPU load on 1 of 2 nodes \(node-a001\); no storage write burst/
+    );
+  });
+
+  it('reports no stall when the CPU values of one node are out of range in more than half of the idle stretch', async () => {
+    // A node exporter that answers late gives values far outside 0 to 100 %. They are left out, cell by cell.
+    const outOfRange = (count: number) => (values: Points) => values.map(([time, value], bucket): [number, number] => [time, bucket >= values.length - count ? -0.5 : value]);
+    const item = scenario(syntheticSpec(STAGES));
+    const analysis = ready(await analyze(item, withFirstNodeCpu(item.client, outOfRange(12))));
+    // 12 of 178 values: fewer than a tenth, so the signal is used.
+    expect(cpuReport(analysis)).toMatchObject({ status: 'ok', unusableValues: 12 });
+    expect(seconds(analysis, 'stalled')).toBe(0);
+    expect(lastStretch(analysis)).toMatchObject(notStalled);
+
+    // With usable values in more than half of the stretch the node shows idle CPUs, and the stall is reported.
+    const other = scenario(syntheticSpec(STAGES));
+    const fewer = ready(await analyze(other, withFirstNodeCpu(other.client, outOfRange(8))));
+    expect(cpuReport(fewer)).toMatchObject({ status: 'ok', unusableValues: 8 });
+    expect(lastStretch(fewer)).toMatchObject({ phase: 'stalled', idleRun: { cpuMissingNodeCount: 0 } });
+  });
+
+  it('reports no stall when one node has no CPU series at all, and says what the low coverage means', async () => {
+    const item = scenario(syntheticSpec(STAGES));
+    const analysis = ready(await analyze(item, withFirstNodeCpu(item.client, () => null)));
+    expect(cpuReport(analysis)).toMatchObject({ status: 'ok', coverage: 0.5 });
+    expect(seconds(analysis, 'stalled')).toBe(0);
+    expect(lastStretch(analysis)).toMatchObject(notStalled);
+    expect(buildLimitNotes(analysis)).toContain(
+      'CPU load has usable values in only 50% of the node buckets. An idle stretch in which a node has CPU values in fewer than half of the buckets is not reported as a stall.'
+    );
+  });
+
+  it('says that the CPUs are not idle when the node that answers seldom works on its CPUs', async () => {
+    // The exporter of node-a001 answers in two minutes of five, and the node is at 50 % CPU load in every answer.
+    const item = scenario(syntheticSpec(STAGES));
+    const seldom = (values: Points) => values.filter((_, bucket) => bucket % 5 < 2).map(([time]): [number, number] => [time, 0.5]);
+    const analysis = ready(await analyze(item, withFirstNodeCpu(item.client, seldom)));
+    expect(seconds(analysis, 'stalled')).toBe(0);
+    expect(lastStretch(analysis)).toMatchObject({ phase: 'unclassified', reason: 'gpu-idle-cpu-busy', idleRun: { cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0, cpuMissingNodeCount: 0 } });
+    expect(describeIdleRun(lastStretch(analysis).idleRun!, analysis.nodes)).toMatch(/CPU load of the busiest node 50% \(node-a001, values in [78] of (19|20) buckets\); /);
   });
 });
 
