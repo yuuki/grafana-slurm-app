@@ -170,6 +170,7 @@ describe('texts', () => {
 
 describe('describeIdleRun', () => {
   const NODES = ['node-a001', 'node-a002'];
+  const MIB = 1024 * 1024;
   /** An idle run of 30 one-minute buckets on two nodes; node-a002 is the busier one, at 0.4 % CPU, and nothing is written. */
   const run = (overrides: Partial<IdleRunInfo> = {}): IdleRunInfo => ({
     fromSec: 1_750_000_020,
@@ -191,6 +192,26 @@ describe('describeIdleRun', () => {
     expect(describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0 }), NODES)).toBe(
       'Every reporting GPU idle for 30m; CPU load of the busiest node 50% (node-a001); no storage write burst (median 0 B/s).'
     );
+  });
+
+  it('says that a long checkpoint looks the same when a bucket of the run has a write burst, and only then', () => {
+    // It is the only place that tells an operator that a stalled stretch may be a long checkpoint.
+    const same = ': a long checkpoint with idle GPUs looks the same.';
+    expect(describeIdleRun(run({ writeBurstBuckets: 1, storageWriteBytesPerSecond: 2048 }), NODES)).toBe(
+      `${START}storage writes at burst level in 1 of 30 buckets (median 2.0 KiB/s)${same}`
+    );
+    expect(describeIdleRun(run({ writeBurstBuckets: 30, storageWriteBytesPerSecond: 300 * MIB }), NODES)).toBe(
+      `${START}storage writes at burst level in 30 of 30 buckets (median 300 MiB/s)${same}`
+    );
+    // Writes below the burst level: the median is stated, and nothing is said about a checkpoint.
+    const none = describeIdleRun(run({ writeBurstBuckets: 0, storageWriteBytesPerSecond: 2048 }), NODES);
+    expect(none).toBe(`${START}no storage write burst (median 2.0 KiB/s).`);
+    expect(none).not.toContain('checkpoint');
+    // No write rate in the run: it is unknown, not "no burst".
+    const unknown = describeIdleRun(run({ writeBurstBuckets: null, storageWriteBytesPerSecond: null }), NODES);
+    expect(unknown).toBe(`${START}storage write rate unknown.`);
+    expect(unknown).not.toContain('checkpoint');
+    expect(unknown).not.toContain('burst');
   });
 
   it('says how many nodes of the job have no usable CPU load, and names them', () => {
