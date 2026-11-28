@@ -571,6 +571,17 @@ describe('segmentPhases: writes inside an idle run', () => {
       expect(short.segments[1].idleRun).toBeUndefined();
     });
 
+    it('is decided by the CPU limit when it writes through all of it: stalled just below the limit, a checkpoint at it', () => {
+      // Compute at 20 % CPU: the limit is 5 %. A real checkpoint of 12 minutes with the CPUs at 4.9 % reads as stalled.
+      const all = Array.from({ length: 12 }, (_, bucket) => bucket);
+      const cpuAt = (load: number) => everyNode([...Array(5).fill(0.2), ...Array(12).fill(load)], 1);
+      const below = run(all, { cpuBusy: cpuAt(0.049) });
+      expect(below.baselines.cpuIdleLimit).toBe(0.05);
+      expect(letters(below.labels)).toBe(repeat('C', 5) + repeat('S', 12));
+      expect(below.segments[1].idleRun).toMatchObject({ writeBurstBuckets: 12, cpuBusiestNode: 0.049 });
+      expect(letters(run(all, { cpuBusy: cpuAt(0.05) }).labels)).toBe(repeat('C', 5) + repeat('K', 12));
+    });
+
     it('is stalled with the same writes when the CPUs are idle', () => {
       const idleCpu = everyNode([...Array(5).fill(0.2), ...Array(12).fill(0.004)], 1);
       expect(letters(run([0, 1, 2, 3, 4, 5, 6], { cpuBusy: idleCpu }).labels)).toBe(repeat('C', 5) + repeat('S', 12));

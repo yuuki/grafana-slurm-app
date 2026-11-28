@@ -213,8 +213,15 @@ must not read as idle.
   writes. With CPUs that are not idle it is a checkpoint when the storage
   writes at burst level in more than half of its buckets, and unclassified
   otherwise. Every stretch of the run carries what was seen (`IdleRunInfo`:
-  the idle time, the CPU load of the busiest node, the buckets with a
-  write burst), and the page states it. The history of this rule:
+  the idle time, the CPU load of the busiest node and its index, the nodes
+  without usable CPU load, the buckets with a write burst), and the page
+  states it. A checkpoint stretch that begins one bucket before its run,
+  with the bucket in which the GPUs went down, carries the run too. With
+  write bursts in the run, the page names the look-alike of the label: on
+  a stalled stretch "a long checkpoint with idle GPUs looks the same", on
+  a checkpoint stretch "a hang that keeps the CPUs busy while a log is
+  written looks the same". An unclassified stretch claims neither and gets
+  no remark. The history of this rule:
   - The first version labelled each bucket first and counted only the
     unclassified ones towards a stall: one written bucket split a hang, and
     a node that wrote for a minute every nine minutes hid a hang of an hour.
@@ -674,6 +681,43 @@ The issue makes the overlay and the export optional.
     The run also showed that one test had been deleted by mistake in this
     round; it was restored.
 
+- **Fourth round.** A third review confirmed the fixes of the third round
+  on both backends and found one defect and three smaller points. It also
+  measured limits that the user document did not state.
+  - The defect: a node without CPU values in an idle run was left out of
+    the comparison, and the run was "Stalled" (decision 5, "every node
+    must show it"). After the fix, the reviewer's four jobs give the same
+    labels in all 74 buckets on Prometheus and VictoriaMetrics: with the
+    node exporter of the working node silent, and with the node exporter
+    of one node silent in a real stall, 29 minutes are unclassified ("no
+    usable CPU load on 1 of 2 nodes", with the node name); with the
+    exporter answering two minutes of every five, and with every exporter
+    answering, 29 minutes are unclassified ("CPUs not idle", 50% on the
+    named node; Prometheus states "values in 12 of 29 buckets").
+  - The legend's definition of a checkpoint now covers the long idle run
+    with busy CPUs. The sentence about writes in an idle run is pinned by
+    tests, present and absent. The user document no longer says that a
+    finished job is not read past its end.
+  - The reviewer's generator was run again with 60 jobs on both backends:
+    57 are computed, and 53 of them have the same label in every bucket.
+    The four that differ are stated in the user document: the storage
+    exporter scraped every 7 minutes (6 of 124 buckets), the storage
+    exporter scraped every 300 s with a checkpoint at each end of the job
+    (6 of 53), the node exporter that answers late in every other scrape
+    of a stall (29 of 74: Prometheus has 29 unusable CPU values and
+    reports no stall, VictoriaMetrics has none and reports the stall), and
+    the bucket in which a hang with a log begins (1 of 84).
+  - Limits that were measured in this round and are now in the user
+    document, each with its job: a long checkpoint with idle CPUs reads as
+    stalled (15 minutes at 300 MiB/s and 1.5% CPU: 14 minutes stalled) and
+    the CPU limit alone decides; a busy-wait hang with an error log reads
+    as a checkpoint (39 minutes); one node of 64 above the CPU limit keeps
+    the job from being stalled, and the stretch names the node; with a
+    storage exporter scraped every 300 s, checkpoints every 20 minutes are
+    not found (six found at 15 s and 60 s); the next job's writes can read
+    as a checkpoint of this job with a slow storage counter (11 minutes);
+    a rate window of two buckets looks backward.
+
 Not verified: real telemetry from a production cluster; Grafana 12.4; the
 Docker Compose E2E suite (`make test-integration` needs a Docker daemon);
 the sidecar tests (not touched, and their dependency download is refused in
@@ -749,7 +793,22 @@ the build environment).
   hide a stall.
 - **A slow storage counter blurs checkpoints in time** (decision 4): its
   rate is read over a window of at least four of its scrape intervals
-  around each bucket.
+  around each bucket. Checkpoints that repeat within that window are not
+  found at all, the window reaches past both ends of the run (so the
+  writes of the job before or after on the same nodes can read as a
+  checkpoint), and a window of an even number of buckets is half a bucket
+  off centre.
+- **A hang that keeps the CPUs busy while a node writes reads as a
+  checkpoint** (decision 5), and a running job gets no warning for it. The
+  stretch names the look-alike.
+- **One node above the CPU limit keeps a job of any size from being
+  stalled.** The load can come from something else on the node. The
+  stretch names the node.
+- **A node exporter that answers late through a whole stall** makes more
+  than a tenth of the CPU values unusable; the signal is then not used and
+  no stall is reported. The two backends can differ in this case.
+- **The bucket in which a hang begins can be a one-bucket checkpoint**
+  when a node writes in it: the GPUs read as below the working level there.
 - **Server-side work grows with the job** (decision 6). There is no cap on
   GPUs x duration other than the node limit.
 - **The stall time counts across buckets in which a node did not report**,
