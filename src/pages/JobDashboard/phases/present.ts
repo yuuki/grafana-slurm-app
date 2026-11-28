@@ -431,18 +431,24 @@ export function orderedTotals(analysis: JobPhasesAnalysis): PhaseTotal[] {
 }
 
 /**
- * For a job that Slurm records as RUNNING: how long the stall at the end of
- * the window has lasted; null when the job is not stalled now. A job without
- * an end time in another state (suspended, pending again after a requeue,
- * completing) is not warned about: its GPUs can be idle because of that
- * state, and the coverage notes say so.
+ * The stretch at the end of the window of a job that Slurm records as
+ * RUNNING; null for every other job. A job without an end time in another
+ * state (suspended, pending again after a requeue, completing) is not warned
+ * about: its GPUs can be idle because of that state, and the coverage notes
+ * say so.
  */
-export function stalledNowSeconds(analysis: JobPhasesAnalysis): number | null {
+function lastStretchOfRunningJob(analysis: JobPhasesAnalysis): PhaseSegment | null {
   const last = analysis.result.segments[analysis.result.segments.length - 1];
-  if (!analysis.window.running || analysis.jobState !== 'RUNNING' || !last || last.phase !== 'stalled') {
+  if (!analysis.window.running || analysis.jobState !== 'RUNNING' || !last) {
     return null;
   }
-  return last.toSec - last.fromSec;
+  return last;
+}
+
+/** For a job that Slurm records as RUNNING: how long the stall at the end of the window has lasted; null when the job is not stalled now. */
+export function stalledNowSeconds(analysis: JobPhasesAnalysis): number | null {
+  const last = lastStretchOfRunningJob(analysis);
+  return last?.phase === 'stalled' ? last.toSec - last.fromSec : null;
 }
 
 /**
@@ -453,11 +459,8 @@ export function stalledNowSeconds(analysis: JobPhasesAnalysis): number | null {
  * stall warning are not read as "the job works".
  */
 export function idleNowWithoutStall(analysis: JobPhasesAnalysis): PhaseSegment | null {
-  const last = analysis.result.segments[analysis.result.segments.length - 1];
-  if (!analysis.window.running || analysis.jobState !== 'RUNNING' || !last || last.phase !== 'unclassified' || !last.idleRun) {
-    return null;
-  }
-  return last;
+  const last = lastStretchOfRunningJob(analysis);
+  return last?.phase === 'unclassified' && last.idleRun ? last : null;
 }
 
 /**
