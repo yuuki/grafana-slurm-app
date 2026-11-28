@@ -538,6 +538,10 @@ function buildSegments(labels: Labels, input: PhaseInput): PhaseSegment[] {
     const toSec = input.startSec + (bucket + 1) * input.stepSec;
     if (last && last.phase === labels.labels[bucket] && last.reason === labels.reasons[bucket]) {
       last.toSec = toSec;
+      // A checkpoint stretch can begin before the idle run that it holds, with the bucket in which the GPUs went down.
+      if (!last.idleRun && labels.idleRuns[bucket]) {
+        last.idleRun = labels.idleRuns[bucket];
+      }
       continue;
     }
     const segment: PhaseSegment = { phase: labels.labels[bucket], fromSec: toSec - input.stepSec, toSec };

@@ -295,8 +295,14 @@ describe('segmentPhases properties', () => {
           continue;
         }
         // The run holds the stretch, lasts for the stall time, and lies on the bucket grid.
-        expect(run.fromSec).toBeLessThanOrEqual(segment.fromSec);
-        expect(run.toSec).toBeGreaterThanOrEqual(segment.toSec);
+        // A checkpoint stretch can be longer than its run, by checkpoint buckets beside the run: the two overlap.
+        if (segment.phase === 'checkpoint') {
+          expect(run.fromSec).toBeLessThan(segment.toSec);
+          expect(run.toSec).toBeGreaterThan(segment.fromSec);
+        } else {
+          expect(run.fromSec).toBeLessThanOrEqual(segment.fromSec);
+          expect(run.toSec).toBeGreaterThanOrEqual(segment.toSec);
+        }
         expect(run.toSec - run.fromSec).toBeGreaterThanOrEqual(thresholds.stallMinSeconds);
         expect(run.bucketCount).toBe((run.toSec - run.fromSec) / input.stepSec);
         const from = (run.fromSec - input.startSec) / input.stepSec;

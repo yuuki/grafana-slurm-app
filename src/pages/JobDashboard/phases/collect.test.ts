@@ -615,7 +615,7 @@ describe('analyzeJobPhases: a node without usable CPU values while every GPU is 
     expect(lastStretch(analysis)).toMatchObject(notStalled);
     expect(lastStretch(analysis).toSec - lastStretch(analysis).fromSec).toBeGreaterThanOrEqual(19 * MINUTE);
     // The page names the node whose CPU load is not known, next to the node that is idle.
-    expect(describeIdleRun(lastStretch(analysis).idleRun!, analysis.nodes)).toMatch(
+    expect(describeIdleRun(lastStretch(analysis).idleRun!, analysis.nodes, lastStretch(analysis).phase)).toMatch(
       /^Every reporting GPU idle for (19|20)m; CPU load of the busiest node 0\.\d% \(node-a002\); no usable CPU load on 1 of 2 nodes \(node-a001\); no storage write burst/
     );
   });
@@ -655,7 +655,7 @@ describe('analyzeJobPhases: a node without usable CPU values while every GPU is 
     const analysis = ready(await analyze(item, withFirstNodeCpu(item.client, seldom)));
     expect(seconds(analysis, 'stalled')).toBe(0);
     expect(lastStretch(analysis)).toMatchObject({ phase: 'unclassified', reason: 'gpu-idle-cpu-busy', idleRun: { cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0, cpuMissingNodeCount: 0 } });
-    expect(describeIdleRun(lastStretch(analysis).idleRun!, analysis.nodes)).toMatch(/CPU load of the busiest node 50% \(node-a001, values in [78] of (19|20) buckets\); /);
+    expect(describeIdleRun(lastStretch(analysis).idleRun!, analysis.nodes, lastStretch(analysis).phase)).toMatch(/CPU load of the busiest node 50% \(node-a001, values in [78] of (19|20) buckets\); /);
   });
 });
 

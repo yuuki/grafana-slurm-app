@@ -188,61 +188,73 @@ describe('describeIdleRun', () => {
   const START = 'Every reporting GPU idle for 30m; CPU load of the busiest node 0.4% (node-a002); ';
 
   it('says how long the GPUs were idle, names the busiest node with its CPU load, and states the writes', () => {
-    expect(describeIdleRun(run(), NODES)).toBe(`${START}no storage write burst (median 0 B/s).`);
-    expect(describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0 }), NODES)).toBe(
+    expect(describeIdleRun(run(), NODES, 'stalled')).toBe(`${START}no storage write burst (median 0 B/s).`);
+    expect(describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0 }), NODES, 'stalled')).toBe(
       'Every reporting GPU idle for 30m; CPU load of the busiest node 50% (node-a001); no storage write burst (median 0 B/s).'
     );
   });
 
-  it('says that a long checkpoint looks the same when a bucket of the run has a write burst, and only then', () => {
+  it('says on a stalled stretch that a long checkpoint looks the same when a bucket of the run has a write burst, and only then', () => {
     // It is the only place that tells an operator that a stalled stretch may be a long checkpoint.
     const same = ': a long checkpoint with idle GPUs looks the same.';
-    expect(describeIdleRun(run({ writeBurstBuckets: 1, storageWriteBytesPerSecond: 2048 }), NODES)).toBe(
+    expect(describeIdleRun(run({ writeBurstBuckets: 1, storageWriteBytesPerSecond: 2048 }), NODES, 'stalled')).toBe(
       `${START}storage writes at burst level in 1 of 30 buckets (median 2.0 KiB/s)${same}`
     );
-    expect(describeIdleRun(run({ writeBurstBuckets: 30, storageWriteBytesPerSecond: 300 * MIB }), NODES)).toBe(
+    expect(describeIdleRun(run({ writeBurstBuckets: 30, storageWriteBytesPerSecond: 300 * MIB }), NODES, 'stalled')).toBe(
       `${START}storage writes at burst level in 30 of 30 buckets (median 300 MiB/s)${same}`
     );
     // Writes below the burst level: the median is stated, and nothing is said about a checkpoint.
-    const none = describeIdleRun(run({ writeBurstBuckets: 0, storageWriteBytesPerSecond: 2048 }), NODES);
+    const none = describeIdleRun(run({ writeBurstBuckets: 0, storageWriteBytesPerSecond: 2048 }), NODES, 'stalled');
     expect(none).toBe(`${START}no storage write burst (median 2.0 KiB/s).`);
     expect(none).not.toContain('checkpoint');
     // No write rate in the run: it is unknown, not "no burst".
-    const unknown = describeIdleRun(run({ writeBurstBuckets: null, storageWriteBytesPerSecond: null }), NODES);
+    const unknown = describeIdleRun(run({ writeBurstBuckets: null, storageWriteBytesPerSecond: null }), NODES, 'stalled');
     expect(unknown).toBe(`${START}storage write rate unknown.`);
     expect(unknown).not.toContain('checkpoint');
     expect(unknown).not.toContain('burst');
   });
 
+  it('says on a checkpoint stretch that a hang with busy CPUs and a log looks the same, and nothing of the kind on an unclassified one', () => {
+    const busy = { cpuBusiestNode: 0.4, cpuBusiestNodeIndex: 0, writeBurstBuckets: 30, storageWriteBytesPerSecond: 2 * MIB };
+    const start = 'Every reporting GPU idle for 30m; CPU load of the busiest node 40% (node-a001); storage writes at burst level in 30 of 30 buckets (median 2.0 MiB/s)';
+    expect(describeIdleRun(run(busy), NODES, 'checkpoint')).toBe(`${start}: a hang that keeps the CPUs busy while a log is written looks the same.`);
+    // An unclassified stretch claims neither a stall nor a checkpoint: the writes are stated without a remark.
+    expect(describeIdleRun(run({ ...busy, writeBurstBuckets: 12 }), NODES, 'unclassified')).toBe(
+      'Every reporting GPU idle for 30m; CPU load of the busiest node 40% (node-a001); storage writes at burst level in 12 of 30 buckets (median 2.0 MiB/s).'
+    );
+    // Without a burst there is no remark on a checkpoint stretch either.
+    expect(describeIdleRun(run({ ...busy, writeBurstBuckets: 0 }), NODES, 'checkpoint')).not.toContain('looks the same');
+  });
+
   it('says how many nodes of the job have no usable CPU load, and names them', () => {
-    expect(describeIdleRun(run({ cpuBusiestNodeIndex: 1, cpuMissingNodeCount: 1, cpuMissingNodes: [0] }), NODES)).toBe(
+    expect(describeIdleRun(run({ cpuBusiestNodeIndex: 1, cpuMissingNodeCount: 1, cpuMissingNodes: [0] }), NODES, 'stalled')).toBe(
       'Every reporting GPU idle for 30m; CPU load of the busiest node 0.4% (node-a002); no usable CPU load on 1 of 2 nodes (node-a001); ' +
         'no storage write burst (median 0 B/s).'
     );
     // No node has usable values: there is no busiest node to name.
     const none = { cpuBusiestNode: null, cpuBusiestNodeIndex: null, cpuBusiestNodeBuckets: 0 };
-    expect(describeIdleRun(run({ ...none, cpuMissingNodeCount: 2, cpuMissingNodes: [0, 1] }), NODES)).toBe(
+    expect(describeIdleRun(run({ ...none, cpuMissingNodeCount: 2, cpuMissingNodes: [0, 1] }), NODES, 'stalled')).toBe(
       'Every reporting GPU idle for 30m; no usable CPU load on 2 of 2 nodes (node-a001, node-a002); no storage write burst (median 0 B/s).'
     );
-    expect(describeIdleRun(run({ ...none, cpuMissingNodeCount: 1, cpuMissingNodes: [0] }), ['node-a001'])).toBe(
+    expect(describeIdleRun(run({ ...none, cpuMissingNodeCount: 1, cpuMissingNodes: [0] }), ['node-a001'], 'stalled')).toBe(
       'Every reporting GPU idle for 30m; no usable CPU load on 1 of 1 node (node-a001); no storage write burst (median 0 B/s).'
     );
   });
 
   it('names at most the nodes that the result lists and counts the others', () => {
     const many = Array.from({ length: 64 }, (_, index) => `node-a${String(index + 1).padStart(3, '0')}`);
-    const text = describeIdleRun(run({ cpuBusiestNodeIndex: 63, cpuMissingNodeCount: 8, cpuMissingNodes: [1, 2, 4, 5, 7] }), many);
+    const text = describeIdleRun(run({ cpuBusiestNodeIndex: 63, cpuMissingNodeCount: 8, cpuMissingNodes: [1, 2, 4, 5, 7] }), many, 'stalled');
     expect(text).toContain('CPU load of the busiest node 0.4% (node-a064); no usable CPU load on 8 of 64 nodes (node-a002, node-a003, node-a005, node-a006, node-a008 and 3 more); ');
     // Exactly as many as are listed: no "and 0 more".
-    const five = describeIdleRun(run({ cpuBusiestNodeIndex: 63, cpuMissingNodeCount: 5, cpuMissingNodes: [1, 2, 4, 5, 7] }), many);
+    const five = describeIdleRun(run({ cpuBusiestNodeIndex: 63, cpuMissingNodeCount: 5, cpuMissingNodes: [1, 2, 4, 5, 7] }), many, 'stalled');
     expect(five).toContain('no usable CPU load on 5 of 64 nodes (node-a002, node-a003, node-a005, node-a006, node-a008); ');
   });
 
   it('says on how many buckets the busiest node is judged when it has values in fewer than half of them', () => {
-    const thin = describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0, cpuBusiestNodeBuckets: 14 }), NODES);
+    const thin = describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0, cpuBusiestNodeBuckets: 14 }), NODES, 'stalled');
     expect(thin).toContain('CPU load of the busiest node 50% (node-a001, values in 14 of 30 buckets); ');
     // Half of the buckets is enough to say nothing.
-    const half = describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0, cpuBusiestNodeBuckets: 15 }), NODES);
+    const half = describeIdleRun(run({ cpuBusiestNode: 0.5, cpuBusiestNodeIndex: 0, cpuBusiestNodeBuckets: 15 }), NODES, 'stalled');
     expect(half).toContain('CPU load of the busiest node 50% (node-a001); ');
   });
 
@@ -264,7 +276,7 @@ describe('describeIdleRun', () => {
     });
     expect(result.segments.map((segment) => segment.phase)).toEqual(['compute', 'unclassified']);
     expect(result.segments[1].reason).toBe('gpu-idle-cpu-unknown');
-    expect(describeIdleRun(result.segments[1].idleRun!, NODES)).toBe(
+    expect(describeIdleRun(result.segments[1].idleRun!, NODES, result.segments[1].phase)).toBe(
       'Every reporting GPU idle for 20m; CPU load of the busiest node 0.5% (node-a002); no usable CPU load on 1 of 2 nodes (node-a001); storage write rate unknown.'
     );
   });

@@ -373,16 +373,27 @@ export function describeNotComputed(outcome: Extract<JobPhasesOutcome, { state: 
 }
 
 /**
- * What was seen in an idle run of the stall time, for every stretch of it:
- * how long every GPU was idle, the CPU load of the busiest node with its
- * name, the nodes whose CPU load is not known, and the storage writes. The
- * label of such a stretch never depends on the writes, so the text carries
- * them. `nodes` are the names of the job's nodes, in the order of the analysis.
+ * What was seen in an idle run of the stall time, for a stretch of it with
+ * the label `phase`: how long every GPU was idle, the CPU load of the
+ * busiest node with its name, the nodes whose CPU load is not known, and the
+ * storage writes. With idle CPUs the label never depends on the writes, so
+ * the text carries them. `nodes` are the names of the job's nodes, in the
+ * order of the analysis.
  */
-export function describeIdleRun(run: IdleRunInfo, nodes: string[]): string {
+export function describeIdleRun(run: IdleRunInfo, nodes: string[], phase: PhaseId): string {
   const idle = `Every reporting GPU idle for ${formatSeconds(run.toSec - run.fromSec)}`;
-  return `${idle}; ${describeRunCpu(run, nodes)}; ${describeRunWrites(run)}.`;
+  return `${idle}; ${describeRunCpu(run, nodes)}; ${describeRunWrites(run, phase)}.`;
 }
+
+/**
+ * What the telemetry cannot tell from a stretch of an idle run that has
+ * write bursts. Storage writes are node-wide and say nothing about what
+ * wrote, so each of the two labels has a look-alike, and the stretch names it.
+ */
+const WRITE_LOOKALIKE: Partial<Record<PhaseId, string>> = {
+  stalled: 'a long checkpoint with idle GPUs looks the same',
+  checkpoint: 'a hang that keeps the CPUs busy while a log is written looks the same',
+};
 
 /** The CPU part of an idle run: the busiest node by name, and the nodes whose CPU load is not known. */
 function describeRunCpu(run: IdleRunInfo, nodes: string[]): string {
@@ -401,17 +412,16 @@ function describeRunCpu(run: IdleRunInfo, nodes: string[]): string {
   return parts.join('; ');
 }
 
-function describeRunWrites(run: IdleRunInfo): string {
+function describeRunWrites(run: IdleRunInfo, phase: PhaseId): string {
   if (run.writeBurstBuckets === null) {
     return 'storage write rate unknown';
   }
   if (run.writeBurstBuckets === 0) {
     return `no storage write burst (median ${formatByteRate(run.storageWriteBytesPerSecond)})`;
   }
-  return (
-    `storage writes at burst level in ${run.writeBurstBuckets} of ${run.bucketCount} buckets (median ${formatByteRate(run.storageWriteBytesPerSecond)}): ` +
-    'a long checkpoint with idle GPUs looks the same'
-  );
+  const writes = `storage writes at burst level in ${run.writeBurstBuckets} of ${run.bucketCount} buckets (median ${formatByteRate(run.storageWriteBytesPerSecond)})`;
+  const lookalike = WRITE_LOOKALIKE[phase];
+  return lookalike ? `${writes}: ${lookalike}` : writes;
 }
 
 export function orderedTotals(analysis: JobPhasesAnalysis): PhaseTotal[] {

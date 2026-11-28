@@ -442,6 +442,18 @@ describe('JobPhasesSection', () => {
     expect(screen.getByTestId('phase-readout')).toHaveTextContent(/Stalled \(GPUs idle\) · Every reporting GPU idle for (19|20)m; CPU load of the busiest node/);
   });
 
+  it('says on a checkpoint that lasts for the stall time what looks the same', async () => {
+    // Every GPU idle for 15 minutes while the CPUs work and one node writes: a checkpoint, with what was seen in the idle run.
+    const item = setup(syntheticSpec([stage('init', 6), stage('compute', 30), stage('checkpoint', 15), stage('compute', 30)]));
+    await renderReady(item);
+    fireEvent.click(screen.getByRole('button', { name: /^Stretches \(\d+\)$/ }));
+    const checkpoint = screen.getAllByRole('row').find((row) => row.textContent?.includes('Checkpoint / storage I/O'))!;
+    expect(checkpoint).toHaveTextContent(
+      /Every reporting GPU idle for 1[45]m; CPU load of the busiest node 1\d(\.\d)?% \(node-a00[12]\); storage writes at burst level in 1[45] of 1[45] buckets \(median 1\d\d MiB\/s\): a hang that keeps the CPUs busy while a log is written looks the same\./
+    );
+    expect(checkpoint).not.toHaveTextContent('a long checkpoint with idle GPUs looks the same');
+  });
+
   it('offers no label action when annotation labeling is off', async () => {
     const item = setup(syntheticSpec(STAGES));
     await renderReady(item);

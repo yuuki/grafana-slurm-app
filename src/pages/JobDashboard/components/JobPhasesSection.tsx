@@ -139,7 +139,7 @@ function segmentName(segment: PhaseSegment): string {
 
 function describeSegment(segment: PhaseSegment, nodes: string[]): string {
   const base = `${formatTime(segment.fromSec)} to ${formatTime(segment.toSec)} · ${formatSeconds(segment.toSec - segment.fromSec)} · ${segmentName(segment)}`;
-  return segment.idleRun ? `${base} · ${describeIdleRun(segment.idleRun, nodes)}` : base;
+  return segment.idleRun ? `${base} · ${describeIdleRun(segment.idleRun, nodes, segment.phase)}` : base;
 }
 
 /**
@@ -431,7 +431,7 @@ function StretchTable({ analysis, styles, isDark, onZoom, onDraftLabel }: Stretc
                   {PHASE_LABELS[segment.phase]}
                 </span>
                 {segment.reason && <div className={styles.secondary}>{REASON_TEXT[segment.reason]}</div>}
-                {segment.idleRun && <div className={styles.secondary}>{describeIdleRun(segment.idleRun, analysis.nodes)}</div>}
+                {segment.idleRun && <div className={styles.secondary}>{describeIdleRun(segment.idleRun, analysis.nodes, segment.phase)}</div>}
               </td>
               <td>
                 <div className={styles.actions}>
@@ -561,13 +561,13 @@ function PhaseResult({ analysis, onZoom, onDraftLabel }: { analysis: JobPhasesAn
     <>
       {stalledNow !== null && (
         <Alert severity="warning" title={`Stalled now: every GPU of the job has been idle for ${formatSeconds(stalledNow)}`}>
-          Slurm records the job as running. {lastIdleRun ? `${describeIdleRun(lastIdleRun, analysis.nodes)} ` : ''}See the CPU load and the rates of the
+          Slurm records the job as running. {lastIdleRun ? `${describeIdleRun(lastIdleRun, analysis.nodes, 'stalled')} ` : ''}See the CPU load and the rates of the
           Stalled row below before you conclude that it hangs.
         </Alert>
       )}
       {idleNow?.idleRun && idleNow.reason && (
         <Alert severity="info" title="GPUs idle now, not reported as a stall">
-          Slurm records the job as running. {REASON_TEXT[idleNow.reason]}. {describeIdleRun(idleNow.idleRun, analysis.nodes)}
+          Slurm records the job as running. {REASON_TEXT[idleNow.reason]}. {describeIdleRun(idleNow.idleRun, analysis.nodes, idleNow.phase)}
         </Alert>
       )}
       <Breakdown {...view} />

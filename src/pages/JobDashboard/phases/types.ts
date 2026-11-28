@@ -104,7 +104,11 @@ export interface PhaseSegment {
   reason?: UnclassifiedReason;
   fromSec: number;
   toSec: number;
-  /** Set for a stretch that lies in an idle run of the stall time: what was seen in the whole run. */
+  /**
+   * Set for a stretch with buckets of an idle run of the stall time: what was seen in the whole run.
+   * A stalled or unclassified stretch lies inside its run. A checkpoint stretch can be longer than
+   * the run, by neighbouring buckets that are a checkpoint on their own; it carries the first run.
+   */
   idleRun?: IdleRunInfo;
 }
 

@@ -552,6 +552,25 @@ describe('segmentPhases: writes inside an idle run', () => {
       expect(letters(run([]).labels)).toBe(repeat('C', 5) + repeat('u', 12));
     });
 
+    it('states the idle run also when the checkpoint stretch begins one bucket earlier, with the GPUs going down', () => {
+      // In minute 5 the GPUs are below the working level and the write has begun: a checkpoint bucket of its own, before the idle run.
+      const gpu = repeat('W', 5) + 'l' + repeat('i', 12);
+      const write = [...Array(5).fill(0), ...Array(13).fill(80 * MIB)];
+      const result = segmentPhases(buildInput([gpu], { storageWrite: onFirstNode(write, 1), cpuBusy: everyNode(Array(18).fill(0.2), 1) }));
+      expect(letters(result.labels)).toBe(repeat('C', 5) + repeat('K', 13));
+      expect(result.segments).toHaveLength(2);
+      expect(result.segments[1]).toMatchObject({
+        phase: 'checkpoint',
+        fromSec: START + 5 * STEP,
+        toSec: START + 18 * STEP,
+        idleRun: { fromSec: START + 6 * STEP, toSec: START + 18 * STEP, bucketCount: 12, writeBurstBuckets: 12, cpuBusiestNode: 0.2 },
+      });
+      // A checkpoint bucket on its own, without an idle run of the stall time, carries none.
+      const short = segmentPhases(buildInput([repeat('W', 5) + 'l' + repeat('i', 3) + repeat('W', 5)], { storageWrite: onFirstNode([...Array(5).fill(0), ...Array(4).fill(80 * MIB), ...Array(5).fill(0)], 1) }));
+      expect(letters(short.labels)).toBe(repeat('C', 5) + repeat('K', 4) + repeat('C', 5));
+      expect(short.segments[1].idleRun).toBeUndefined();
+    });
+
     it('is stalled with the same writes when the CPUs are idle', () => {
       const idleCpu = everyNode([...Array(5).fill(0.2), ...Array(12).fill(0.004)], 1);
       expect(letters(run([0, 1, 2, 3, 4, 5, 6], { cpuBusy: idleCpu }).labels)).toBe(repeat('C', 5) + repeat('S', 12));
