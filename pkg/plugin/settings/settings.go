@@ -73,6 +73,7 @@ type ClusterProfile struct {
 	SlurmClusterName      string          `json:"slurmClusterName"`
 	MetricsDatasourceUID  string          `json:"metricsDatasourceUid"`
 	MetricsType           MetricsType     `json:"metricsType"`
+	NodeRisk              *NodeRiskConfig `json:"nodeRisk,omitempty"` // optional; nil or disabled leaves Node Health as it was
 	AggregationNodeLabels []string        `json:"aggregationNodeLabels"`
 	InstanceLabel         string          `json:"instanceLabel"`
 	NodeMatcherMode       NodeMatcherMode `json:"nodeMatcherMode"`
@@ -98,6 +99,7 @@ func (c *ClusterProfile) Defaults() {
 	if c.NodeMatcherMode == "" {
 		c.NodeMatcherMode = NodeMatcherHostPort
 	}
+	c.NodeRisk.defaults()
 	if c.DefaultTemplateID == "" {
 		c.DefaultTemplateID = "overview"
 	}
@@ -268,6 +270,7 @@ func Parse(appSettings backend.AppInstanceSettings) (*Settings, error) {
 	if err := s.applyLegacyDefaults(); err != nil {
 		return nil, err
 	}
+	s.resolveNodeRiskSecrets(appSettings.DecryptedSecureJSONData)
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
@@ -371,7 +374,10 @@ func (s *Settings) Validate() error {
 	if err != nil {
 		return err
 	}
-	return validateClusters(s.Clusters, connectionIDs)
+	if err := validateClusters(s.Clusters, connectionIDs); err != nil {
+		return err
+	}
+	return validateNodeRisk(s.Clusters)
 }
 
 // validateMetricSifter checks the MetricSifter service URL, default params,
