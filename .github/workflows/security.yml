@@ -40,16 +40,16 @@ jobs:
           persist-credentials: false
 
       - if: matrix.language == 'go'
-        uses: actions/setup-go@v7.0.0
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
 
-      - uses: github/codeql-action/init@v4.39.3
+      - uses: github/codeql-action/init@v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      - uses: github/codeql-action/analyze@v4.39.3
+      - uses: github/codeql-action/analyze@v4.39.5
         with:
           category: /language:${{ matrix.language }}
 
@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
 
@@ -84,7 +84,7 @@ jobs:
           persist-credentials: false
 
       # osv-scanner runs through `go run`.
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
 
@@ -92,7 +92,7 @@ jobs:
         run: make vuln-deps-sarif
 
       - name: Upload the results to code scanning
-        uses: github/codeql-action/upload-sarif@v4.39.3
+        uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: osv-scanner.sarif
           category: osv-scanner
