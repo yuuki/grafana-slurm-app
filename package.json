@@ -59,7 +59,7 @@
     "@bsull/augurs": "^0.10.3",
     "@grafana/data": "^12.4.17",
     "@grafana/runtime": "^12.4.17",
-    "@grafana/scenes": "^6.57.2",
+    "@grafana/scenes": "^9.3.4",
     "@grafana/ui": "^12.4.17",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
