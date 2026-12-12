@@ -1,9 +1,9 @@
 {
   "repository": "yuuki/grafana-slurm-app/complexity",
   "ref": "refs/heads/main",
-  "commit": "0fc296c82bb289df44de35c9ebb9aca9d40622dd",
+  "commit": "b5517f4805fa7c396b135190c9f2d478843f8819",
   "base_ref": "refs/heads/main",
-  "timestamp": "2026-11-28T07:18:54.943455182Z",
+  "timestamp": "2026-12-12T14:28:03.569188841Z",
   "custom_metrics": [
     {
       "key": "code_complexity_frontend",
@@ -17,7 +17,7 @@
         {
           "key": "cccc_version",
           "name": "cccc version",
-          "value": "v1.8.6"
+          "value": "v1.10.3"
         }
       ],
       "metrics": [
@@ -80,7 +80,7 @@
         {
           "key": "cccc_version",
           "name": "cccc version",
-          "value": "v1.8.6"
+          "value": "v1.10.3"
         }
       ],
       "metrics": [
@@ -143,7 +143,7 @@
         {
           "key": "cccc_version",
           "name": "cccc version",
-          "value": "v1.8.6"
+          "value": "v1.10.3"
         }
       ],
       "metrics": [
