@@ -25,7 +25,7 @@ env:
   # Pinned so that scoring-rule changes in new cccc releases cannot move the
   # tracked numbers or the cccc.toml thresholds. Bumping it can shift the trend,
   # so the version is recorded in each report's metadata.
-  CCCC_VERSION: v1.8.6
+  CCCC_VERSION: v1.10.3
 
 jobs:
   cccc:
@@ -123,7 +123,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('custom_metrics_complexity.json') != '' }}
         uses: k1LoW/octocov-action@v1.5.2
         with:
-          version: v0.83.3
+          version: v0.83.5
           config: .octocov.complexity.yml
         env:
           OCTOCOV_CUSTOM_METRICS_COMPLEXITY: custom_metrics_complexity.json
