@@ -115,7 +115,7 @@ jobs:
     timeout-minutes: 20
     env:
       ELAN_VERSION: v4.5.0
-      ELAN_SHA256: 42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63
+      ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
     steps:
       - uses: actions/checkout@v7.0.1
         with:
