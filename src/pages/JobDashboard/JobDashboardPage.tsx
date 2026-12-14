@@ -28,6 +28,7 @@ import { buildDashboardMetricQuery, buildExploreMetricQuery, buildMetricPreviewS
 import { ExportDashboardModal } from './components/ExportDashboardModal';
 import { LabelWindowModal } from './components/LabelWindowModal';
 import { LabelList } from './components/LabelList';
+import { JobPhasesSection, PhaseLabelDraft } from './components/JobPhasesSection';
 import { ANNOTATION_LABELING_DEFAULTS } from '../../components/AppConfig/defaults';
 import { buildAnnotationScopeTags } from '../../utils/annotationTags';
 import { buildCompareFromJobParams } from '../JobCompare/model';
@@ -331,6 +332,40 @@ function JobDashboardHeader({
   );
 }
 
+/**
+ * What the label dialog opens with: a phase stretch the user asked to label,
+ * as a draft for review, or else the current view when "Label window" is open.
+ */
+function resolveLabelDialog(
+  labelModalOpen: boolean,
+  draft: PhaseLabelDraft | null,
+  currentRange: () => { fromMs: number; toMs: number }
+): Pick<React.ComponentProps<typeof LabelWindowModal>, 'isOpen' | 'initialRange' | 'initialCategory' | 'initialNote'> {
+  if (draft) {
+    return { isOpen: true, initialRange: { fromMs: draft.fromMs, toMs: draft.toMs }, initialCategory: draft.category, initialNote: draft.note };
+  }
+  return { isOpen: labelModalOpen, initialRange: labelModalOpen ? currentRange() : { fromMs: 0, toMs: 0 } };
+}
+
+interface VerifiedJobPhasesProps {
+  /** True once the loaded job and cluster match the route. */
+  verified: boolean;
+  job: JobRecord;
+  cluster: ClusterSummary;
+  hasPanels: boolean;
+  canLabel: boolean;
+  onZoom: (fromMs: number, toMs: number) => void;
+  onDraftLabel: (draft: PhaseLabelDraft) => void;
+}
+
+/** The Job phases section of a verified job. Zoom needs a panel, and a label draft needs annotation labeling. */
+function VerifiedJobPhases({ verified, job, cluster, hasPanels, canLabel, onZoom, onDraftLabel }: VerifiedJobPhasesProps) {
+  if (!verified) {
+    return null;
+  }
+  return <JobPhasesSection job={job} cluster={cluster} onZoom={hasPanels ? onZoom : undefined} onDraftLabel={canLabel ? onDraftLabel : undefined} />;
+}
+
 export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
   const styles = useStyles2(getStyles);
   const metricsifterServiceUrl = typeof _meta.jsonData?.metricsifterServiceUrl === 'string' ? _meta.jsonData.metricsifterServiceUrl : '';
@@ -351,6 +386,8 @@ export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
   const [exporting, setExporting] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [labelModalOpen, setLabelModalOpen] = useState(false);
+  // A detected phase stretch that the user asked to label; the label dialog shows it for review and nothing is written before Save.
+  const [labelDraft, setLabelDraft] = useState<PhaseLabelDraft | null>(null);
   const [labelsVersion, setLabelsVersion] = useState(0);
   const [sceneTimeRangeSnapshot, setSceneTimeRangeSnapshot] = useState<SceneTimeRangeSnapshot | null>(null);
   const sceneTimeRangeRef = useRef<SceneTimeRangeHandle | null>(null);
@@ -386,6 +423,7 @@ export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
 
   useEffect(() => {
     setLabelModalOpen(false);
+    setLabelDraft(null);
   }, [clusterId, verifiedJobId]);
 
   useEffect(() => {
@@ -919,19 +957,30 @@ export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
 
       {labelingEnabled && annotationJobId !== null && (
         <LabelWindowModal
-          isOpen={labelModalOpen}
+          {...resolveLabelDialog(labelModalOpen, labelDraft, currentRangeSnapshot)}
           jobId={annotationJobId}
           clusterId={clusterId}
           categories={labelCategories}
-          initialRange={labelModalOpen ? currentRangeSnapshot() : { fromMs: 0, toMs: 0 }}
           jobWindow={getJobWindow(job)}
           onCreated={bumpLabels}
-          onDismiss={() => setLabelModalOpen(false)}
+          onDismiss={() => {
+            setLabelModalOpen(false);
+            setLabelDraft(null);
+          }}
         />
       )}
 
       {discovering && <LoadingPlaceholder text="Discovering job-related metrics..." />}
       {discoveryError && <Alert severity="error" title={discoveryError} />}
+      <VerifiedJobPhases
+        verified={verifiedJobId !== null}
+        job={job}
+        cluster={cluster}
+        hasPanels={Boolean(scene)}
+        canLabel={canLabel}
+        onZoom={handleJumpToRange}
+        onDraftLabel={setLabelDraft}
+      />
       {scene && (
         <div style={{ flex: 'none', minHeight: 0 }}>
           <scene.Component model={scene} />
