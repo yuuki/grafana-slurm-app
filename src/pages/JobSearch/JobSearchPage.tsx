@@ -456,7 +456,7 @@ export function JobSearchPage() {
           request={queueRequest}
           timeRange={timelineTimeRange}
           onTimeRangeChange={updateTimelineTimeRange}
-          onOpenJob={openJob}
+          onOpenJob={navigateToJobPage}
         />
       ) : (
         <>

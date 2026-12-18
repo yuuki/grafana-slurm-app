@@ -14,7 +14,7 @@ interface Props {
   request: { filters: SearchFilters; timeRange: ResolvedTimelineRange };
   timeRange: TimeRange;
   onTimeRangeChange: (range: TimeRange) => void;
-  onOpenJob: (clusterId: string, jobId: number) => void;
+  onOpenJob: (clusterId: string, jobId: number, submitTime: number) => void;
 }
 
 const groupOptions: Array<{ label: string; value: GroupBy }> = [
@@ -86,7 +86,7 @@ export function QueueInsights({ request, timeRange, onTimeRangeChange, onOpenJob
   const oldest = jobs.find((job) => job.state === 'PENDING' && job.submitTime > 0);
   const offset = page * JOBS_PAGE_SIZE;
   const visible = jobs.slice(offset, offset + JOBS_PAGE_SIZE);
-  const openJob = (job: QueueJob) => onOpenJob(request.filters.clusterId, job.jobId);
+  const openJob = (job: QueueJob) => onOpenJob(request.filters.clusterId, job.jobId, job.submitTime);
   const selectGroup = (key?: string) => {
     setSelected(key);
     setPage(0);

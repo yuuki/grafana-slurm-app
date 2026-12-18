@@ -22,7 +22,7 @@ type JobRepository interface {
 	ListJobs(ctx context.Context, opts slurm.ListJobsOptions) (slurm.JobPage, error)
 	ListMetadataValues(ctx context.Context, opts slurm.ListMetadataValuesOptions) ([]string, error)
 	ListNodeStatsJobs(ctx context.Context, from, to, limit int64) ([]slurm.NodeStatsJob, bool, error)
-	GetJob(ctx context.Context, jobID uint32) (*slurm.Job, error)
+	GetJob(ctx context.Context, jobID uint32, submitTime *int64) (*slurm.Job, error)
 }
 
 type RepositoryProvider func(cluster settings.ClusterProfile) (JobRepository, error)
@@ -219,7 +219,7 @@ func (s *CatalogService) NodeHealth(
 	}, nil
 }
 
-func (s *CatalogService) GetJob(ctx context.Context, user *backend.User, clusterID string, jobID uint32, templateOverride string) (*JobRecord, error) {
+func (s *CatalogService) GetJob(ctx context.Context, user *backend.User, clusterID string, jobID uint32, templateOverride string, submitTime *int64) (*JobRecord, error) {
 	cluster, err := s.getCluster(clusterID, user)
 	if err != nil {
 		return nil, err
@@ -228,7 +228,7 @@ func (s *CatalogService) GetJob(ctx context.Context, user *backend.User, cluster
 	if err != nil {
 		return nil, fmt.Errorf("creating repository for cluster %s: %w", cluster.ID, err)
 	}
-	job, err := repo.GetJob(ctx, jobID)
+	job, err := repo.GetJob(ctx, jobID, submitTime)
 	if err != nil {
 		return nil, err
 	}

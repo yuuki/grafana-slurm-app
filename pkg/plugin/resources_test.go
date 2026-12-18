@@ -1339,3 +1339,46 @@ func TestHandleQueue(t *testing.T) {
 		}
 	}
 }
+
+func TestHandleGetJobBySubmission(t *testing.T) {
+	for _, tc := range []struct {
+		query  string
+		status int
+	}{
+		{"submitTime=200", http.StatusOK},
+		{"submitTime=0", http.StatusNotFound},
+		{"submitTime=", http.StatusBadRequest},
+		{"submitTime=no", http.StatusBadRequest},
+		{"submitTime=-1", http.StatusBadRequest},
+		{"submitTime=100&submitTime=200", http.StatusBadRequest},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			repo := &stubJobRepository{}
+			if tc.status == http.StatusOK {
+				repo.getJob = &slurm.Job{JobID: 42, SubmitTime: 200}
+			}
+			req := httptest.NewRequest(http.MethodGet, "/api/jobs/a100/42?"+tc.query, nil)
+			req.SetPathValue("clusterId", "a100")
+			req.SetPathValue("jobId", "42")
+			rec := httptest.NewRecorder()
+			listJobsTestApp(repo).handleGetJob(rec, req.WithContext(backend.WithUser(req.Context(), &backend.User{Role: "Viewer"})))
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tc.status, rec.Body.String())
+			}
+			if tc.status != http.StatusBadRequest && (repo.lastSubmitTime == nil || *repo.lastSubmitTime != clampNonNegativeInt64(req.URL.Query().Get("submitTime"))) {
+				t.Errorf("submission selector lost: %v", repo.lastSubmitTime)
+			}
+		})
+	}
+}
+
+func TestExportPreservesSubmission(t *testing.T) {
+	repo := &stubJobRepository{getJob: &slurm.Job{JobID: 42, SubmitTime: 200}}
+	body := bytes.NewBufferString(`{"clusterId":"a100","jobId":42,"submitTime":200}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/dashboards/export", body)
+	rec := httptest.NewRecorder()
+	listJobsTestApp(repo).handleExportDashboard(rec, req.WithContext(backend.WithUser(req.Context(), &backend.User{Role: "Viewer"})))
+	if rec.Code != http.StatusOK || repo.lastSubmitTime == nil || *repo.lastSubmitTime != 200 {
+		t.Fatalf("export status=%d selector=%v", rec.Code, repo.lastSubmitTime)
+	}
+}

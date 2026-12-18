@@ -8,12 +8,23 @@ jest.mock('@grafana/runtime', () => ({
   }),
 }));
 
-import { getQueue, listGrafanaOrgUsers, listLinkableDashboards } from './slurmApi';
+import { buildJobRoute } from '../constants';
+import { getJob, getQueue, listGrafanaOrgUsers, listLinkableDashboards } from './slurmApi';
 
 describe('slurmApi', () => {
   beforeEach(() => {
     mockBackendGet.mockReset();
     mockBackendPost.mockReset();
+  });
+
+  it('preserves ID-only links and forwards an explicit submission even when the timestamp is zero', async () => {
+    expect(buildJobRoute('gpu', 42)).toBe('/a/yuuki-slurm-app/jobs/gpu/42');
+    expect(buildJobRoute('gpu', 42, 100)).toBe('/a/yuuki-slurm-app/jobs/gpu/42?submitTime=100');
+    const resource = '/api/plugins/yuuki-slurm-app/resources/api/jobs/gpu/42';
+    await getJob('gpu', 42);
+    expect(mockBackendGet).toHaveBeenLastCalledWith(resource);
+    await getJob('gpu', 42, 'overview', 0);
+    expect(mockBackendGet).toHaveBeenLastCalledWith(resource + '?template=overview&submitTime=0');
   });
 
   it('requests the queue for the full filtered window without jobs pagination', async () => {

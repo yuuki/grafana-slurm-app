@@ -49,10 +49,18 @@ export async function listJobMetadataOptions(params: ListJobMetadataOptionsParam
   return getBackendSrv().get(buildResourceUrl('/api/jobs/metadata/options', params as unknown as Record<string, unknown>));
 }
 
-export async function getJob(clusterId: string, jobId: number | string, template?: string): Promise<JobRecord> {
+export async function getJob(
+  clusterId: string,
+  jobId: number | string,
+  template?: string,
+  submitTime?: number
+): Promise<JobRecord> {
   const searchParams = new URLSearchParams();
   if (template) {
     searchParams.set('template', template);
+  }
+  if (submitTime !== undefined) {
+    searchParams.set('submitTime', String(submitTime));
   }
   const query = searchParams.toString();
   const url = `${BASE_URL}/api/jobs/${clusterId}/${jobId}${query ? `?${query}` : ''}`;
@@ -69,6 +77,7 @@ export interface ExportPanelDef {
 export async function exportDashboard(payload: {
   clusterId: string;
   jobId: number;
+  submitTime?: number;
   template?: string;
   folderUid?: string;
   panels?: ExportPanelDef[];

@@ -159,7 +159,7 @@ describe('JobSearchPage', () => {
     fireEvent.click(table.getByRole('button', { name: 'gpu-b' }));
     expect(screen.getAllByTestId('job-timeline-bar')).toHaveLength(1);
     fireEvent.click(screen.getByTestId('job-timeline-bar-102'));
-    expect(mockedNavigateToJobPage).toHaveBeenCalledWith('a100', 102);
+    expect(mockedNavigateToJobPage).toHaveBeenCalledWith('a100', 102, submitTime);
     expect(getQueue).toHaveBeenCalledTimes(1);
   });
 
