@@ -27,6 +27,8 @@ Click the **Search** button to apply filters. Filter values are saved to your br
 
 ## Queue Insights
 
+![Queue Insights showing a pending job and wait times grouped by requested GPU count](./images/queue-insights.png)
+
 Select **Queue Insights** to see how long jobs wait for resources. The view uses the configured slurmdbd database. Click **Search** to refresh the snapshot with the current filters and time range.
 
 - **Pending** counts jobs that are still pending at refresh and were submitted by the end of the selected range. It includes jobs submitted before the range began. The oldest appear first. Their wait is the time since submission, and their start and elapsed fields stay blank. This is a current snapshot even when looking at a past window.
