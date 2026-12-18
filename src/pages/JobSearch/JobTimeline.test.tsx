@@ -3,6 +3,7 @@ import { fireEvent, render, screen, act } from '@testing-library/react';
 import { dateTime, TimeRange } from '@grafana/data';
 import { JobRecord } from '../../api/types';
 import { JobTimeline } from './JobTimeline';
+import { makeRelativeTimeRange } from './timelineRange';
 
 let capturedOnChange: ((range: TimeRange) => void) | undefined;
 
@@ -10,13 +11,26 @@ jest.mock('@grafana/ui', () => {
   const actual = jest.requireActual('@grafana/ui');
   return {
     ...actual,
-    TimeRangePicker: (props: { value: TimeRange; onChange: (range: TimeRange) => void }) => {
+    TimeRangePicker: (props: {
+      value: TimeRange;
+      onChange: (range: TimeRange) => void;
+      onMoveBackward: () => void;
+      onMoveForward: () => void;
+      onZoom: () => void;
+    }) => {
       capturedOnChange = props.onChange;
       const rawFrom = props.value.raw.from;
       const rawTo = props.value.raw.to;
       const fromStr = typeof rawFrom === 'string' ? rawFrom : rawFrom.format('YYYY-MM-DD HH:mm');
       const toStr = typeof rawTo === 'string' ? rawTo : rawTo.format('YYYY-MM-DD HH:mm');
-      return <div data-testid="time-range-picker">{`${fromStr} to ${toStr}`}</div>;
+      return (
+        <>
+          <div data-testid="time-range-picker">{`${fromStr} to ${toStr}`}</div>
+          <button onClick={props.onMoveBackward}>Back</button>
+          <button onClick={props.onMoveForward}>Forward</button>
+          <button onClick={props.onZoom}>Zoom out</button>
+        </>
+      );
     },
   };
 });
@@ -158,6 +172,31 @@ describe('JobTimeline', () => {
     const picker = screen.getByTestId('time-range-picker');
     expect(picker).toBeInTheDocument();
     expect(picker.textContent).toBe('now-24h to now');
+  });
+
+  it.each([
+    { action: 'Back', fromOffset: -1800, toOffset: -1800 },
+    { action: 'Forward', fromOffset: 1800, toOffset: 1800 },
+    { action: 'Zoom out', fromOffset: -1800, toOffset: 1800 },
+  ])('uses the frozen queue window for $action even when now has moved on', ({ action, fromOffset, toOffset }) => {
+    const queue = { from: RUNNING_NOW_TIME - 3600, to: RUNNING_NOW_TIME, asOf: RUNNING_NOW_TIME };
+    const onChange = jest.fn();
+    render(
+      <JobTimeline
+        jobs={jobs}
+        queue={queue}
+        timeRange={makeRelativeTimeRange('now-1h', 'now')}
+        loading={false}
+        onOpenJob={jest.fn()}
+        onTimeRangeChange={onChange}
+      />
+    );
+
+    jest.setSystemTime((RUNNING_NOW_TIME + 3600) * 1000);
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    const next: TimeRange = onChange.mock.calls[0][0];
+    expect(next.from.unix()).toBe(queue.from + fromOffset);
+    expect(next.to.unix()).toBe(queue.to + toOffset);
   });
 
   it('updates the timeline when time range is changed via the picker', () => {
