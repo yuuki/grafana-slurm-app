@@ -22,7 +22,7 @@ export function summarizeQueue(jobs: QueueJob[]) {
   let pending = 0;
   for (const job of jobs) {
     if (job.state === 'PENDING') {
-      pending++;
+      pending += job.pendingTasks ?? 1;
     } else if (job.startTime > 0) {
       const wait = waitSeconds(job, 0);
       if (wait !== undefined) {
@@ -39,12 +39,17 @@ export function summarizeQueue(jobs: QueueJob[]) {
 export function groupQueue(jobs: QueueJob[], by: GroupBy) {
   const groups = new Map<string, QueueJob[]>();
   for (const job of jobs) {
-    const key = String(job[by] ?? '');
-    const group = groups.get(key);
-    if (group) {
-      group.push(job);
-    } else {
-      groups.set(key, [job]);
+    const value = String(job[by] ?? '');
+    // A pending job belongs to every candidate partition, but remains one
+    // row in the snapshot used for the overall statistics.
+    const keys = by === 'partition' && job.state === 'PENDING' ? new Set(value.split(',')) : [value];
+    for (const key of keys) {
+      const group = groups.get(key);
+      if (group) {
+        group.push(job);
+      } else {
+        groups.set(key, [job]);
+      }
     }
   }
   return Array.from(groups, ([key, jobs]) => ({ key, jobs, ...summarizeQueue(jobs) }))

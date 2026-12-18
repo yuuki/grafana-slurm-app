@@ -83,6 +83,8 @@ export function QueueInsights({ request, timeRange, onTimeRangeChange, onOpenJob
   }
 
   const { asOf } = snapshot;
+  const hasTaskCounts = !snapshot.jobs.some((job) => job.state === 'PENDING' && job.pendingTasks === undefined);
+  const pendingLabel = hasTaskCounts ? 'Pending tasks' : 'Pending rows';
   const oldest = jobs.find((job) => job.state === 'PENDING' && job.submitTime > 0);
   const offset = page * JOBS_PAGE_SIZE;
   const visible = jobs.slice(offset, offset + JOBS_PAGE_SIZE);
@@ -104,10 +106,12 @@ export function QueueInsights({ request, timeRange, onTimeRangeChange, onOpenJob
         <span className={styles.muted}>
           Snapshot {formatTimestamp(asOf)} · Pending jobs still waiting at refresh and submitted by the range end.
           Wait statistics include valid submissions for jobs started in range.
+          {!hasTaskCounts && ' Array task counts are unavailable, so each pending row counts once.'}
+          {by === 'partition' && ' Each candidate partition includes the pending job, which counts only once overall.'}
         </span>
       </div>
       <div className={styles.stats}>
-        <div>Pending<strong>{stats.pending}</strong></div>
+        <div>{pendingLabel}<strong>{stats.pending}</strong></div>
         <div>Oldest pending<strong>{formatWait(oldest && waitSeconds(oldest, asOf))}</strong>
           {oldest && <Button fill="text" size="sm" onClick={() => openJob(oldest)}>#{oldest.jobId}</Button>}
         </div>
@@ -132,7 +136,7 @@ export function QueueInsights({ request, timeRange, onTimeRangeChange, onOpenJob
           <table aria-label="Wait by group">
             <thead><tr>
               <th>{groupOptions.find((option) => option.value === by)?.label}</th>
-              <th>Pending</th><th>Wait samples</th><th>Median wait</th><th>P95 wait</th>
+              <th>{pendingLabel}</th><th>Wait samples</th><th>Median wait</th><th>P95 wait</th>
             </tr></thead>
             <tbody>
               {groups.map((group) => (
@@ -156,7 +160,7 @@ export function QueueInsights({ request, timeRange, onTimeRangeChange, onOpenJob
         <>
           <div className={styles.row}>
             <strong>Queue jobs</strong>
-            {offset + 1}–{offset + visible.length} of {jobs.length}
+            Rows {offset + 1}–{offset + visible.length} of {jobs.length}
             <Button size="sm" variant="secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous</Button>
             <Button size="sm" variant="secondary" disabled={offset + visible.length >= jobs.length}
               onClick={() => setPage(page + 1)}>Next</Button>
@@ -166,6 +170,7 @@ export function QueueInsights({ request, timeRange, onTimeRangeChange, onOpenJob
               <thead><tr>
                 <th>Job ID</th><th>Name</th><th>State</th><th>User</th><th>Account</th><th>Partition</th>
                 <th>Requested GPUs</th><th>Submitted</th><th>Wait</th><th>Start</th><th>Elapsed</th>
+                {hasTaskCounts && <th>Pending tasks</th>}
               </tr></thead>
               <tbody>
                 {visible.map((job) => (
@@ -175,6 +180,7 @@ export function QueueInsights({ request, timeRange, onTimeRangeChange, onOpenJob
                     <td>{job.requestedGPUs ?? '–'}</td><td>{formatTimestamp(job.submitTime)}</td>
                     <td>{formatWait(waitSeconds(job, asOf))}</td><td>{formatTimestamp(job.startTime)}</td>
                     <td>{job.startTime ? formatDuration((job.endTime || asOf) - job.startTime) : '-'}</td>
+                    {hasTaskCounts && <td>{job.pendingTasks ?? '–'}</td>}
                   </tr>
                 ))}
               </tbody>

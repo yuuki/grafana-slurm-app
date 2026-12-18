@@ -57,6 +57,8 @@ export interface QueueJob extends Pick<JobRecord,
   'jobId' | 'name' | 'user' | 'account' | 'partition' | 'state' | 'nodeCount' | 'submitTime' | 'startTime' | 'endTime'
 > {
   requestedGPUs?: number;
+  /** Pending tasks represented by this row, when the schema reports array counts. */
+  pendingTasks?: number;
 }
 
 export interface QueueSnapshot {
