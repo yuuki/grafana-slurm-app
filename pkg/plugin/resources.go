@@ -78,6 +78,28 @@ func (a *App) handleNodeHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
+func (a *App) handleQueue(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	clusterID := q.Get("clusterId")
+	if clusterID == "" {
+		writeJSONError(w, http.StatusBadRequest, "clusterId is required")
+		return
+	}
+	from, fromErr := strconv.ParseInt(q.Get("from"), 10, 64)
+	to, toErr := strconv.ParseInt(q.Get("to"), 10, 64)
+	if fromErr != nil || toErr != nil || from < 0 || from >= to {
+		writeJSONError(w, http.StatusBadRequest, "expected a valid queue time range")
+		return
+	}
+	user := backend.UserFromContext(r.Context())
+	snapshot, err := a.catalog.Queue(r.Context(), clusterID, user, parseJobFilter(q), from, to)
+	if err != nil {
+		a.writeCatalogError(w, err, "Failed to get queue")
+		return
+	}
+	writeJSON(w, http.StatusOK, snapshot)
+}
+
 func (a *App) handleListJobs(w http.ResponseWriter, r *http.Request) {
 	clusterID := r.URL.Query().Get("clusterId")
 	if clusterID == "" {

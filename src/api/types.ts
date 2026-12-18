@@ -53,6 +53,19 @@ export interface JobRecord {
   templateId: string;
 }
 
+export interface QueueJob extends Pick<JobRecord,
+  'jobId' | 'name' | 'user' | 'account' | 'partition' | 'state' | 'nodeCount' | 'submitTime' | 'startTime' | 'endTime'
+> {
+  requestedGPUs?: number;
+}
+
+export interface QueueSnapshot {
+  asOf: number;
+  jobs: QueueJob[];
+  limit: number;
+  truncated: boolean;
+}
+
 export interface ListJobsResponse {
   jobs: JobRecord[];
   nextCursor?: string;

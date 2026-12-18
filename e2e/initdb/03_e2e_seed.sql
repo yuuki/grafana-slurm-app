@@ -107,3 +107,8 @@ FROM (
   ) hundreds
 ) seq
 WHERE seq.n <= 105;
+
+-- An unstarted job older than the default 24h window should still be visible in Queue Insights.
+INSERT INTO gpu_cluster_job_table
+  (id_job, id_assoc, job_name, `partition`, state, time_submit, tres_req)
+VALUES (29001, 100, 'queue_waiting', 'gpu-a100', 0, UNIX_TIMESTAMP()-172800, 'gres/gpu=8');

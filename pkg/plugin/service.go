@@ -18,6 +18,7 @@ var (
 )
 
 type JobRepository interface {
+	Queue(ctx context.Context, filter slurm.JobFilter, from, to int64) (slurm.QueueSnapshot, error)
 	ListJobs(ctx context.Context, opts slurm.ListJobsOptions) (slurm.JobPage, error)
 	ListMetadataValues(ctx context.Context, opts slurm.ListMetadataValuesOptions) ([]string, error)
 	ListNodeStatsJobs(ctx context.Context, from, to, limit int64) ([]slurm.NodeStatsJob, bool, error)
@@ -173,6 +174,18 @@ func (s *CatalogService) ListMetadataValues(
 		return nil, fmt.Errorf("creating repository for cluster %s: %w", cluster.ID, err)
 	}
 	return repo.ListMetadataValues(ctx, opts)
+}
+
+func (s *CatalogService) Queue(ctx context.Context, clusterID string, user *backend.User, filter slurm.JobFilter, from, to int64) (slurm.QueueSnapshot, error) {
+	cluster, err := s.getCluster(clusterID, user)
+	if err != nil {
+		return slurm.QueueSnapshot{}, err
+	}
+	repo, err := s.repoProvider(cluster)
+	if err != nil {
+		return slurm.QueueSnapshot{}, fmt.Errorf("creating repository for cluster %s: %w", cluster.ID, err)
+	}
+	return repo.Queue(ctx, filter, from, to)
 }
 
 func (s *CatalogService) NodeHealth(

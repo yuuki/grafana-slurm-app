@@ -25,6 +25,17 @@ Use the filter bar to narrow down jobs:
 
 Click the **Search** button to apply filters. Filter values are saved to your browser's local storage and restored on your next visit.
 
+## Queue Insights
+
+Select **Queue Insights** to see how long jobs wait for resources. The view uses the configured slurmdbd database. Click **Search** to refresh the snapshot with the current filters and time range.
+
+- **Pending** counts jobs that are still pending at refresh and were submitted by the end of the selected range. It includes jobs submitted before the range began. The oldest appear first. Their wait is the time since submission, and their start and elapsed fields stay blank. This is a current snapshot even when looking at a past window.
+- **Wait samples**, **Median wait** and **P95 wait** cover jobs that started in the selected range. Each sample runs from submission to start, including time before the visible window. Jobs cancelled before starting and missing or inconsistent submission times contribute no sample. P95 uses the nearest rank.
+- **Group by** partition, account, user or requested GPUs. Select a group to narrow the cards, timeline and job list using the same snapshot. **Clear group** restores the full selection. Requested GPU counts come from `tres_req`. Jobs without an identifiable positive GPU request appear under **Unknown**.
+- **Queue wait** is striped on the timeline. The solid segment shows execution. Hover over a bar for the full wait, or select the job ID to open the job dashboard.
+
+The table and timeline show 100 jobs per page. Summary values include all pages. For large searches the view scans up to 10,000 candidate rows before matching compressed node names, prioritizing the oldest pending jobs and then the most recent starts. A warning identifies partial results. Narrow the filters or time range to reduce the candidate count.
+
 ## Job Timeline
 
 The timeline visualization shows jobs as horizontal bars on a time axis. Each bar represents a single job, color-coded by state:
@@ -35,7 +46,7 @@ The timeline visualization shows jobs as horizontal bars on a time axis. Each ba
 - **Orange**: Pending / Suspended / Timeout
 - **Gray**: Cancelled / Preempted
 
-The timeline displays job ID, name, partition, user, and node count. Use the time range picker (default: last 6 hours) and the navigation arrows to pan across time.
+The timeline displays job ID, name, partition, user, and node count. Use the time range picker (default: last 24 hours) and the navigation arrows to pan across time.
 
 Click any bar to open the job's dashboard.
 

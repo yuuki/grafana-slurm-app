@@ -8,12 +8,19 @@ jest.mock('@grafana/runtime', () => ({
   }),
 }));
 
-import { listGrafanaOrgUsers, listLinkableDashboards } from './slurmApi';
+import { getQueue, listGrafanaOrgUsers, listLinkableDashboards } from './slurmApi';
 
 describe('slurmApi', () => {
   beforeEach(() => {
     mockBackendGet.mockReset();
     mockBackendPost.mockReset();
+  });
+
+  it('requests the queue for the full filtered window without jobs pagination', async () => {
+    await getQueue({ clusterId: 'abc', from: 100, to: 200, account: 'ml team', limit: 100, cursor: 'page2' });
+    expect(mockBackendGet).toHaveBeenCalledWith(
+      '/api/plugins/yuuki-slurm-app/resources/api/jobs/queue?clusterId=abc&from=100&to=200&account=ml+team'
+    );
   });
 
   it('requests tagged Grafana dashboards and normalizes the response', async () => {

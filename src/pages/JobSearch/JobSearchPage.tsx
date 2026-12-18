@@ -24,6 +24,7 @@ import {
   syncFiltersToURL,
 } from './model';
 import { JobFilters } from './JobFilters';
+import { QueueInsights } from './QueueInsights';
 import { JobTable } from './JobTable';
 import { JobTimeline } from './JobTimeline';
 import { LinkedDashboardPicker } from './LinkedDashboardPicker';
@@ -79,6 +80,7 @@ interface NextJobsPage {
 export function JobSearchPage() {
   const styles = useStyles2(getStyles);
   const [clusters, setClusters] = useState<ClusterSummary[]>([]);
+  const [queueRequest, setQueueRequest] = useState<JobsRequest | null>(null);
   const [jobs, setJobs] = useState<JobRecord[]>([]);
   const [filters, setFilters] = useState<SearchFilters>(() => ({
     clusterId: '',
@@ -197,13 +199,23 @@ export function JobSearchPage() {
 
   // searchJobs starts a new search: it resolves the time range once and
   // freezes it with the submitted filters for every later "Show more".
+  const showQueue = queueRequest !== null;
   const searchJobs = useCallback(
-    (nextFilters: SearchFilters, timeRange?: TimeRange) =>
-      fetchJobs({
+    (nextFilters: SearchFilters, timeRange?: TimeRange, queue = showQueue) => {
+      const request = {
         filters: { ...nextFilters },
         timeRange: resolveTimelineRange(timeRange ?? timelineTimeRangeRef.current),
-      }),
-    [fetchJobs]
+      };
+      setQueueRequest(queue ? request : null);
+      if (queue) {
+        // Invalidate any outstanding job page before switching views.
+        requestIdRef.current++;
+        setError(null);
+        return;
+      }
+      void fetchJobs(request);
+    },
+    [fetchJobs, showQueue]
   );
 
   useEffect(() => {
@@ -428,9 +440,24 @@ export function JobSearchPage() {
         onSearch={() => searchJobs(filters)}
         onOpenJob={openJob}
       />
+      {filters.clusterId && (
+        <div className={styles.compareBar}>
+          <Button size="sm" aria-pressed={!showQueue} variant={showQueue ? 'secondary' : 'primary'}
+            onClick={() => searchJobs(filters, timelineTimeRange, false)}>Jobs</Button>
+          <Button size="sm" aria-pressed={showQueue} variant={showQueue ? 'primary' : 'secondary'}
+            onClick={() => searchJobs(filters, timelineTimeRange, true)}>Queue Insights</Button>
+        </div>
+      )}
       {error && <Alert severity="error" title={error} />}
       {loadingClusters ? (
         <LoadingPlaceholder text="Loading clusters..." />
+      ) : queueRequest ? (
+        <QueueInsights
+          request={queueRequest}
+          timeRange={timelineTimeRange}
+          onTimeRangeChange={updateTimelineTimeRange}
+          onOpenJob={openJob}
+        />
       ) : (
         <>
           <JobTimeline

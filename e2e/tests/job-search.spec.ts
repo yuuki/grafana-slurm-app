@@ -201,3 +201,24 @@ test.describe('Job Search Page', () => {
     await expect(jobSearch.loadMoreButton).toBeHidden();
   });
 });
+
+test('Queue Insights includes old pending jobs and keeps the submitted filters on drill-down', async ({ page }) => {
+  const search = new JobSearchPage(page);
+  await search.goto();
+  await search.searchByUser('e2e_user1');
+  await page.getByRole('button', { name: 'Queue Insights' }).click();
+
+  const jobs = page.getByRole('table', { name: 'Queue jobs' });
+  const pending = jobs.locator('tbody tr').first();
+  await expect(pending).toContainText('queue_waiting');
+  await expect(pending.locator('td').nth(6)).toHaveText('8');
+  await expect(pending.locator('td').nth(9)).toHaveText('-');
+  await expect(pending.locator('td').nth(10)).toHaveText('-');
+  await expect(page.getByTestId('job-queue-wait-29001')).toBeVisible();
+
+  await page.getByRole('table', { name: 'Wait by group' }).getByRole('button', { name: 'gpu-a100' }).click();
+  await expect(page.getByRole('button', { name: 'Clear group (gpu-a100)' })).toBeVisible();
+  await expect(search.userInput).toHaveValue('e2e_user1');
+  await expect(jobs).toContainText('e2e_train_model_a');
+  await expect(jobs).not.toContainText('researcher1');
+});

@@ -13,6 +13,7 @@ import {
   ListJobsParams,
   ListJobsResponse,
   ListTemplatesResponse,
+  QueueSnapshot,
 } from './types';
 
 const BASE_URL = `/api/plugins/${PLUGIN_ID}/resources`;
@@ -38,6 +39,10 @@ export async function listTemplates(): Promise<ListTemplatesResponse> {
 
 export async function listJobs(params: ListJobsParams): Promise<ListJobsResponse> {
   return getBackendSrv().get(buildResourceUrl('/api/jobs', params as unknown as Record<string, unknown>));
+}
+
+export async function getQueue({ limit, cursor, ...filters }: ListJobsParams): Promise<QueueSnapshot> {
+  return getBackendSrv().get(buildResourceUrl('/api/jobs/queue', filters));
 }
 
 export async function listJobMetadataOptions(params: ListJobMetadataOptionsParams): Promise<ListJobMetadataOptionsResponse> {

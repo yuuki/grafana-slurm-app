@@ -1,7 +1,7 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { dateTime, TimeRange } from '@grafana/data';
-import { listClusters, listJobMetadataOptions, listJobs, listLinkableDashboards } from '../../api/slurmApi';
+import { getQueue, listClusters, listJobMetadataOptions, listJobs, listLinkableDashboards } from '../../api/slurmApi';
 import {
   loadLinkedDashboardSelection,
   loadSearchPreferences,
@@ -12,6 +12,7 @@ import { navigateToComparePage, navigateToJobPage, navigateToLinkedDashboard } f
 import { JobSearchPage } from './JobSearchPage';
 
 jest.mock('../../api/slurmApi', () => ({
+  getQueue: jest.fn(),
   listClusters: jest.fn(),
   listJobs: jest.fn(),
   listJobMetadataOptions: jest.fn(),
@@ -125,6 +126,41 @@ describe('JobSearchPage', () => {
     mockedNavigateToLinkedDashboard.mockReset();
     mockedNavigateToComparePage.mockReset();
     capturedTimelineOnChange = undefined;
+  });
+
+  it('keeps full waits and group statistics across queue pages and clips timeline bars to the frozen range', async () => {
+    mockedListClusters.mockResolvedValue({ clusters: [makeTestCluster()] });
+    mockedListJobs.mockResolvedValue({ jobs: [], total: 0 });
+    mockedLoadSearchPreferences.mockReturnValue({ account: 'ml-team' });
+    mockedLoadTimelineTimeRange.mockReturnValue({ from: '2025-01-01T09:15:00Z', to: '2025-01-01T10:00:00Z' });
+    const submitTime = Date.parse('2025-01-01T09:00:00Z') / 1000;
+    const startTime = submitTime + 1800;
+    const pending = { ...makeTestJob(1), state: 'PENDING', startTime: 0, submitTime: submitTime - 3600 };
+    const jobs = Array.from({ length: 101 }, (_, index) => ({
+      ...makeTestJob(index + 2), submitTime, startTime, partition: index === 100 ? 'gpu-b' : 'gpu-a100',
+    }));
+    jest.mocked(getQueue).mockResolvedValue({
+      asOf: submitTime + 3600, jobs: [pending, ...jobs], truncated: true, limit: 102,
+    });
+    render(<JobSearchPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Queue Insights' }));
+    const table = within(await screen.findByRole('table', { name: 'Wait by group' }));
+    expect(getQueue).toHaveBeenCalledWith(expect.objectContaining({
+      clusterId: 'a100', account: 'ml-team', from: submitTime + 900, to: submitTime + 3600,
+    }));
+    expect(screen.getByText('Partial queue statistics')).toBeInTheDocument();
+    expect(table.getByText('100')).toBeInTheDocument();
+    expect(screen.getByTestId('job-queue-wait-1')).toHaveStyle({ width: '100%' });
+    expect(screen.getByTestId('job-timeline-bar-1')).toHaveAttribute('title', expect.stringContaining('Elapsed: -'));
+    expect(screen.getByTestId('job-timeline-bar-2')).toHaveAttribute('title', expect.stringContaining('Wait: 30m'));
+    expect(parseFloat(screen.getByTestId('job-queue-wait-2').style.width)).toBeCloseTo(100 / 3);
+    fireEvent.click(screen.getByText('Next'));
+    expect(screen.getByTestId('job-timeline-bar-102')).toBeInTheDocument();
+    fireEvent.click(table.getByRole('button', { name: 'gpu-b' }));
+    expect(screen.getAllByTestId('job-timeline-bar')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('job-timeline-bar-102'));
+    expect(mockedNavigateToJobPage).toHaveBeenCalledWith('a100', 102);
+    expect(getQueue).toHaveBeenCalledTimes(1);
   });
 
   it('re-runs job search immediately when a metadata suggestion is selected', async () => {

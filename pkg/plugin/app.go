@@ -40,6 +40,7 @@ func NewApp(ctx context.Context, appSettings backend.AppInstanceSettings) (insta
 	mux.HandleFunc("GET /api/clusters", app.handleListClusters)
 	mux.HandleFunc("GET /api/nodes/health", app.handleNodeHealth)
 	mux.HandleFunc("GET /api/jobs", app.handleListJobs)
+	mux.HandleFunc("GET /api/jobs/queue", app.handleQueue)
 	mux.HandleFunc("GET /api/jobs/metadata/options", app.handleListJobMetadataOptions)
 	mux.HandleFunc("GET /api/jobs/{clusterId}/{jobId}", app.handleGetJob)
 	mux.HandleFunc("GET /api/templates", app.handleListTemplates)
