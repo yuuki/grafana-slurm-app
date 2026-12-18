@@ -112,3 +112,20 @@ WHERE seq.n <= 105;
 INSERT INTO gpu_cluster_job_table
   (id_job, id_assoc, job_name, `partition`, state, time_submit, tres_req)
 VALUES (29001, 100, 'queue_waiting', 'gpu-a100', 0, UNIX_TIMESTAMP()-172800, 'gres/gpu=8');
+
+-- Keep the pagination fixture's row count stable by using a separate association.
+INSERT INTO gpu_cluster_assoc_table
+  (creation_time, id_assoc, user, acct, `partition`, parent_acct, id_parent, is_def)
+VALUES (UNIX_TIMESTAMP()-864000, 101, 'queue_user', 'test-team', '', 'root', 0, 1);
+
+-- A single pending accounting record can represent many tasks on multiple candidate partitions.
+INSERT INTO gpu_cluster_job_table
+  (id_job, id_assoc, job_name, `partition`, state, time_submit, id_array_job, array_task_pending)
+VALUES (29002, 101, 'queue_array', 'batch-a,batch-h', 0, UNIX_TIMESTAMP()-7200, 29002, 80);
+
+-- The same ID has an earlier execution and a pending resubmission.
+INSERT INTO gpu_cluster_job_table
+  (id_job, id_assoc, job_name, `partition`, state, time_submit, time_start, time_end, nodelist, nodes_alloc)
+VALUES
+  (29003, 101, 'queue_retry', 'batch-a', 8, UNIX_TIMESTAMP()-3600, UNIX_TIMESTAMP()-3300, UNIX_TIMESTAMP()-1800, 'gpu-node001', 1),
+  (29003, 101, 'queue_retry', 'batch-a', 0, UNIX_TIMESTAMP()-1799, 0, 0, '', 0);

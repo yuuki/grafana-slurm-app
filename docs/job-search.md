@@ -27,16 +27,18 @@ Click the **Search** button to apply filters. Filter values are saved to your br
 
 ## Queue Insights
 
-![Queue Insights showing a pending job and wait times grouped by requested GPU count](./images/queue-insights.png)
+![Queue Insights showing pending array tasks, overlapping partitions and two submissions of the same job](./images/queue-insights.png)
 
 Select **Queue Insights** to see how long jobs wait for resources. The view uses the configured slurmdbd database. Click **Search** to refresh the snapshot with the current filters and time range.
 
-- **Pending** counts jobs that are still pending at refresh and were submitted by the end of the selected range. It includes jobs submitted before the range began. The oldest appear first. Their wait is the time since submission, and their start and elapsed fields stay blank. This is a current snapshot even when looking at a past window.
+- **Pending tasks** counts tasks still waiting at refresh that were submitted by the end of the selected range. A single array row with 80 unstarted tasks contributes 80 to the count. On schemas without `array_task_pending`, **Pending rows** counts accounting records instead. The oldest submissions appear first, including those submitted before the range began. Their wait is the time since submission, and their start and elapsed fields stay blank. This is a current snapshot even when looking at a past window.
 - **Wait samples**, **Median wait** and **P95 wait** cover jobs that started in the selected range. Each sample runs from submission to start, including time before the visible window. Jobs cancelled before starting and missing or inconsistent submission times contribute no sample. P95 uses the nearest rank.
 - **Group by** partition, account, user or requested GPUs. Select a group to narrow the cards, timeline and job list using the same snapshot. **Clear group** restores the full selection. Requested GPU counts come from `tres_req`. Jobs without an identifiable positive GPU request appear under **Unknown**.
-- **Queue wait** is striped on the timeline. The solid segment shows execution. Hover over a bar for the full wait, or select the job ID to open the job dashboard.
+- **Partition** matches each candidate for a pending job. For example, a job submitted to `a100,h100` appears under both partitions and contributes once to the overall count. The groups can overlap. Started jobs use the partition that ran the job.
+- **Queue wait** is striped on the timeline. The solid segment shows execution. Hover over a bar for the full wait. The arrows and zoom use the displayed snapshot as their starting point.
+- **Job ID** opens the dashboard for the selected submission. The link includes the submission time so that two attempts with the same job ID open their respective records.
 
-The table and timeline show 100 jobs per page. Summary values include all pages. For large searches the view scans up to 10,000 candidate rows before matching compressed node names, prioritizing the oldest pending jobs and then the most recent starts. A warning identifies partial results. Narrow the filters or time range to reduce the candidate count.
+The table and timeline show 100 accounting rows per page. Summary values include all pages. For large searches the view scans up to 10,000 candidate rows before matching compressed node names, prioritizing the oldest pending jobs and then the most recent starts. A warning identifies partial results. Narrow the filters or time range to reduce the candidate count.
 
 ## Job Timeline
 

@@ -222,3 +222,42 @@ test('Queue Insights includes old pending jobs and keeps the submitted filters o
   await expect(jobs).toContainText('e2e_train_model_a');
   await expect(jobs).not.toContainText('researcher1');
 });
+
+test('Queue Insights matches each candidate partition and counts unsplit array tasks once', async ({ page }) => {
+  const search = new JobSearchPage(page);
+  await search.goto();
+  await search.searchByUser('queue_user');
+  await page.getByRole('button', { name: 'Queue Insights' }).click();
+
+  const groups = page.getByRole('table', { name: 'Wait by group' });
+  const jobs = page.getByRole('table', { name: 'Queue jobs' });
+  await expect(groups.getByRole('row').filter({ hasText: 'batch-a' }).getByRole('cell').nth(1)).toHaveText('81');
+  await expect(groups.getByRole('row').filter({ hasText: 'batch-h' }).getByRole('cell').nth(1)).toHaveText('80');
+  await expect(jobs.getByRole('row').filter({ hasText: 'queue_array' })).toHaveCount(1);
+
+  await search.partitionInput.fill('batch-h');
+  await search.searchButton.click();
+  await expect(jobs.locator('tbody tr')).toHaveCount(1);
+  await expect(jobs.getByRole('row').filter({ hasText: 'queue_array' }).getByRole('cell', { name: '80', exact: true })).toBeVisible();
+});
+
+test('Queue Insights opens the selected submission when two rows share a job ID', async ({ page }) => {
+  const search = new JobSearchPage(page);
+  const submissions = new Set<string>();
+  for (const state of ['PENDING', 'PREEMPTED']) {
+    await search.goto();
+    await search.searchByName('queue_retry');
+    await page.getByRole('button', { name: 'Queue Insights' }).click();
+    const row = page.getByRole('table', { name: 'Queue jobs' }).getByRole('row').filter({ hasText: state });
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => new URL(res.url()).pathname.endsWith('/resources/api/jobs/gpu_cluster/29003')),
+      row.getByRole('button', { name: '29003' }).click(),
+    ]);
+    expect(response.ok()).toBe(true);
+    const job = await response.json();
+    expect(job.state).toBe(state);
+    expect(new URL(page.url()).searchParams.get('submitTime')).toBe(String(job.submitTime));
+    submissions.add(String(job.submitTime));
+  }
+  expect(submissions.size).toBe(2);
+});
