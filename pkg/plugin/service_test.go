@@ -19,6 +19,7 @@ type stubJobRepository struct {
 	metadataValues     []string
 	lastMetadataOpts   slurm.ListMetadataValuesOptions
 	getJob             *slurm.Job
+	lastSubmitTime     *int64
 	getErr             error
 	nodeStatsJobs      []slurm.NodeStatsJob
 	nodeStatsTruncated bool
@@ -26,6 +27,11 @@ type stubJobRepository struct {
 	lastNodeStatsFrom  int64
 	lastNodeStatsTo    int64
 	lastNodeStatsLimit int64
+}
+
+func (s *stubJobRepository) Queue(_ context.Context, filter slurm.JobFilter, from, to int64) (slurm.QueueSnapshot, error) {
+	s.lastListOpts = slurm.ListJobsOptions{JobFilter: filter, From: from, To: to}
+	return slurm.QueueSnapshot{Jobs: []slurm.QueueJob{{JobID: 42, State: "PENDING"}}, AsOf: 200, Limit: 10000}, nil
 }
 
 func (s *stubJobRepository) ListJobs(_ context.Context, opts slurm.ListJobsOptions) (slurm.JobPage, error) {
@@ -39,7 +45,8 @@ func (s *stubJobRepository) ListMetadataValues(_ context.Context, opts slurm.Lis
 	return s.metadataValues, nil
 }
 
-func (s *stubJobRepository) GetJob(_ context.Context, _ uint32) (*slurm.Job, error) {
+func (s *stubJobRepository) GetJob(_ context.Context, _ uint32, submitTime *int64) (*slurm.Job, error) {
+	s.lastSubmitTime = submitTime
 	return s.getJob, s.getErr
 }
 
@@ -191,7 +198,7 @@ func TestCatalogServiceGetJobAddsClusterAndTemplate(t *testing.T) {
 		},
 	)
 
-	job, err := svc.GetJob(context.Background(), &backend.User{Role: "Viewer"}, "a100", 10001, "")
+	job, err := svc.GetJob(context.Background(), &backend.User{Role: "Viewer"}, "a100", 10001, "", nil)
 	if err != nil {
 		t.Fatalf("GetJob returned error: %v", err)
 	}
@@ -276,7 +283,7 @@ func TestCatalogServiceRejectsUnauthorizedCluster(t *testing.T) {
 		},
 	)
 
-	_, err := svc.GetJob(context.Background(), &backend.User{Role: "Viewer"}, "admin", 1, "")
+	_, err := svc.GetJob(context.Background(), &backend.User{Role: "Viewer"}, "admin", 1, "", nil)
 	if !errors.Is(err, ErrForbidden) {
 		t.Fatalf("expected ErrForbidden, got %v", err)
 	}

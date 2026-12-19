@@ -411,8 +411,9 @@ func (r *Repository) ListMetadataValues(ctx context.Context, opts ListMetadataVa
 	return values, rows.Err()
 }
 
-// GetJob retrieves a single job by its ID.
-func (r *Repository) GetJob(ctx context.Context, jobID uint32) (*Job, error) {
+// GetJob optionally selects the exact accounting row for a requeued or
+// recycled job ID. A missing submission must never resolve to another run.
+func (r *Repository) GetJob(ctx context.Context, jobID uint32, submitTime *int64) (*Job, error) {
 	selectColumns, err := r.jobSelectColumns(ctx)
 	if err != nil {
 		return nil, err
@@ -424,7 +425,12 @@ func (r *Repository) GetJob(ctx context.Context, jobID uint32) (*Job, error) {
 		LEFT JOIN %s a ON j.id_assoc = a.id_assoc
 		WHERE j.id_job = ?`, selectColumns, r.jobTable(), r.assocTable())
 
-	row := r.db.QueryRowContext(ctx, query, jobID)
+	args := []any{jobID}
+	if submitTime != nil {
+		query += " AND j.time_submit = ?"
+		args = append(args, *submitTime)
+	}
+	row := r.db.QueryRowContext(ctx, query, args...)
 
 	var (
 		stateInt int

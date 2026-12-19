@@ -5,8 +5,9 @@ export const ROUTES = {
   Compare: 'compare',
 } as const;
 
-export function buildJobRoute(clusterId: string, jobId: string | number): string {
-  return `${PLUGIN_BASE_URL}/${ROUTES.Jobs}/${clusterId}/${jobId}`;
+export function buildJobRoute(clusterId: string, jobId: string | number, submitTime?: number): string {
+  const path = `${PLUGIN_BASE_URL}/${ROUTES.Jobs}/${clusterId}/${jobId}`;
+  return submitTime === undefined ? path : `${path}?submitTime=${submitTime}`;
 }
 
 export function buildCompareRoute(params?: URLSearchParams): string {

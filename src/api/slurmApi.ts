@@ -13,6 +13,7 @@ import {
   ListJobsParams,
   ListJobsResponse,
   ListTemplatesResponse,
+  QueueSnapshot,
 } from './types';
 
 const BASE_URL = `/api/plugins/${PLUGIN_ID}/resources`;
@@ -40,14 +41,26 @@ export async function listJobs(params: ListJobsParams): Promise<ListJobsResponse
   return getBackendSrv().get(buildResourceUrl('/api/jobs', params as unknown as Record<string, unknown>));
 }
 
+export async function getQueue({ limit, cursor, ...filters }: ListJobsParams): Promise<QueueSnapshot> {
+  return getBackendSrv().get(buildResourceUrl('/api/jobs/queue', filters));
+}
+
 export async function listJobMetadataOptions(params: ListJobMetadataOptionsParams): Promise<ListJobMetadataOptionsResponse> {
   return getBackendSrv().get(buildResourceUrl('/api/jobs/metadata/options', params as unknown as Record<string, unknown>));
 }
 
-export async function getJob(clusterId: string, jobId: number | string, template?: string): Promise<JobRecord> {
+export async function getJob(
+  clusterId: string,
+  jobId: number | string,
+  template?: string,
+  submitTime?: number
+): Promise<JobRecord> {
   const searchParams = new URLSearchParams();
   if (template) {
     searchParams.set('template', template);
+  }
+  if (submitTime !== undefined) {
+    searchParams.set('submitTime', String(submitTime));
   }
   const query = searchParams.toString();
   const url = `${BASE_URL}/api/jobs/${clusterId}/${jobId}${query ? `?${query}` : ''}`;
@@ -64,6 +77,7 @@ export interface ExportPanelDef {
 export async function exportDashboard(payload: {
   clusterId: string;
   jobId: number;
+  submitTime?: number;
   template?: string;
   folderUid?: string;
   panels?: ExportPanelDef[];

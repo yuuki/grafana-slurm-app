@@ -331,7 +331,21 @@ function JobDashboardHeader({
   );
 }
 
-export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
+export function JobDashboardPage(props: Props) {
+  const values = new URLSearchParams(window.location.search).getAll('submitTime');
+  if (values.length === 0) {
+    return <JobDashboard {...props} />;
+  }
+  const submitTime = Number(values[0]);
+  if (values.length !== 1 || !/^\d+$/.test(values[0]) || !Number.isSafeInteger(submitTime)) {
+    return <Alert severity="error" title="Invalid job submission time" />;
+  }
+  // A requeue can change only the query string. Remount to discard the previous
+  // run's scene, metric discovery results and pending requests immediately.
+  return <JobDashboard key={submitTime} {...props} submitTime={submitTime} />;
+}
+
+function JobDashboard({ meta: _meta, clusterId, jobId, submitTime }: Props & { submitTime?: number }) {
   const styles = useStyles2(getStyles);
   const metricsifterServiceUrl = typeof _meta.jsonData?.metricsifterServiceUrl === 'string' ? _meta.jsonData.metricsifterServiceUrl : '';
   const metricsifterDefaultParams = cloneMetricSifterParams(_meta.jsonData?.metricsifterDefaultParams);
@@ -393,7 +407,10 @@ export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
     setLoading(true);
     setError(null);
 
-    Promise.all([listClusters(), getJob(clusterId, jobRequestId)])
+    const jobRequest = submitTime === undefined
+      ? getJob(clusterId, jobRequestId)
+      : getJob(clusterId, jobRequestId, undefined, submitTime);
+    Promise.all([listClusters(), jobRequest])
       .then(([clustersResponse, jobResponse]) => {
         if (cancelled) {
           return;
@@ -401,6 +418,10 @@ export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
         const matchingCluster = clustersResponse.clusters.find((item) => item.id === clusterId);
         if (!matchingCluster) {
           setError(`Cluster ${clusterId} not found`);
+          return;
+        }
+        if (submitTime !== undefined && jobResponse.submitTime !== submitTime) {
+          setError('Job submission not found');
           return;
         }
         setCluster(matchingCluster);
@@ -420,7 +441,7 @@ export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [clusterId, jobRequestId]);
+  }, [clusterId, jobRequestId, submitTime]);
 
   useEffect(() => {
     if (!job || !cluster) {
@@ -768,6 +789,7 @@ export function JobDashboardPage({ meta: _meta, clusterId, jobId }: Props) {
       const result = await exportDashboard({
         clusterId,
         jobId: Number(jobId),
+        submitTime,
         folderUid: folderUid || undefined,
         panels,
       });

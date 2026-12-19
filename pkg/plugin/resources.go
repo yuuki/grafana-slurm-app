@@ -78,6 +78,28 @@ func (a *App) handleNodeHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
+func (a *App) handleQueue(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	clusterID := q.Get("clusterId")
+	if clusterID == "" {
+		writeJSONError(w, http.StatusBadRequest, "clusterId is required")
+		return
+	}
+	from, fromErr := strconv.ParseInt(q.Get("from"), 10, 64)
+	to, toErr := strconv.ParseInt(q.Get("to"), 10, 64)
+	if fromErr != nil || toErr != nil || from < 0 || from >= to {
+		writeJSONError(w, http.StatusBadRequest, "expected a valid queue time range")
+		return
+	}
+	user := backend.UserFromContext(r.Context())
+	snapshot, err := a.catalog.Queue(r.Context(), clusterID, user, parseJobFilter(q), from, to)
+	if err != nil {
+		a.writeCatalogError(w, err, "Failed to get queue")
+		return
+	}
+	writeJSON(w, http.StatusOK, snapshot)
+}
+
 func (a *App) handleListJobs(w http.ResponseWriter, r *http.Request) {
 	clusterID := r.URL.Query().Get("clusterId")
 	if clusterID == "" {
@@ -95,7 +117,12 @@ func (a *App) handleListJobs(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, "invalid job ID")
 			return
 		}
-		job, err := a.catalog.GetJob(r.Context(), user, clusterID, uint32(jobID), templateOverride)
+		submitTime, err := parseSubmitTime(query)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		job, err := a.catalog.GetJob(r.Context(), user, clusterID, uint32(jobID), templateOverride, submitTime)
 		if err != nil {
 			a.writeCatalogError(w, err, "Failed to get job")
 			return
@@ -173,6 +200,23 @@ func (a *App) handleListJobMetadataOptions(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// An absent selector keeps ID-only links working. A present but invalid one
+// cannot safely be treated as absent, even if another run has the same ID.
+func parseSubmitTime(query url.Values) (*int64, error) {
+	values, ok := query["submitTime"]
+	if !ok {
+		return nil, nil
+	}
+	if len(values) != 1 {
+		return nil, errors.New("expected one submitTime")
+	}
+	submitted, err := strconv.ParseUint(values[0], 10, 63)
+	if err != nil {
+		return nil, errors.New("invalid submitTime")
+	}
+	return new(int64(submitted)), nil
+}
+
 func (a *App) handleGetJob(w http.ResponseWriter, r *http.Request) {
 	clusterID := r.PathValue("clusterId")
 	if clusterID == "" {
@@ -188,7 +232,13 @@ func (a *App) handleGetJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user := backend.UserFromContext(r.Context())
-	job, err := a.catalog.GetJob(r.Context(), user, clusterID, uint32(jobID), r.URL.Query().Get("template"))
+	query := r.URL.Query()
+	submitTime, err := parseSubmitTime(query)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	job, err := a.catalog.GetJob(r.Context(), user, clusterID, uint32(jobID), query.Get("template"), submitTime)
 	if err != nil {
 		a.writeCatalogError(w, err, "Failed to get job")
 		return
@@ -224,7 +274,7 @@ func (a *App) handleExportDashboard(w http.ResponseWriter, r *http.Request) {
 		a.writeCatalogError(w, err, "Failed to resolve cluster for export")
 		return
 	}
-	job, err := a.catalog.GetJob(r.Context(), user, req.ClusterID, req.JobID, req.Template)
+	job, err := a.catalog.GetJob(r.Context(), user, req.ClusterID, req.JobID, req.Template, req.SubmitTime)
 	if err != nil {
 		a.writeCatalogError(w, err, "Failed to resolve job for export")
 		return
