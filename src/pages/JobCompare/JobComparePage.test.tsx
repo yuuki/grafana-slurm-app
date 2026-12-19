@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getJob, listClusters, listJobs } from '../../api/slurmApi';
 import { JobRecord } from '../../api/types';
 import { fetchMetricTypes, listMetricNames } from './metricCatalog';
@@ -88,7 +88,7 @@ function makeJob(jobId: number): JobRecord {
 
 function seriesFor(jobIds: number[]) {
   return new Map(
-    jobIds.map((id) => [`a100-${id}`, { times: [1000, 2800, 4600], mean: [id, id, id], min: [id, id, id], max: [id, id, id] }])
+    jobIds.map((id) => [`a100-${id}@1000`, { times: [1000, 2800, 4600], mean: [id, id, id], min: [id, id, id], max: [id, id, id] }])
   );
 }
 
@@ -135,8 +135,35 @@ describe('JobComparePage', () => {
     expect(screen.getByText('2 picked jobs')).toBeInTheDocument();
   });
 
+  it('restores the exact runs and baseline even after another requeue', async () => {
+    mockedGetJob.mockImplementation(async (_, id, _template, submitTime) => ({
+      ...makeJob(Number(id)), submitTime: submitTime ?? 3000,
+    }));
+    setURL('?cluster=a100&mode=pick&jobs=1@1000,1@2000&baseline=1@2000&metric=node_load1');
+    render(<JobComparePage />);
+    const cells = await screen.findAllByRole('group', { name: /^Job 1 ·/ });
+    expect(cells).toHaveLength(2);
+    expect(cells[0].getAttribute('aria-label')).not.toEqual(cells[1].getAttribute('aria-label'));
+    expect(cells[1]).toHaveTextContent('baseline');
+    expect(mockedGetJob).toHaveBeenCalledTimes(2);
+    expect(mockedGetJob).toHaveBeenCalledWith('a100', '1', undefined, 1000);
+    expect(mockedGetJob).toHaveBeenCalledWith('a100', '1', undefined, 2000);
+    expect(new URLSearchParams(window.location.search).get('jobs')).toEqual('1@1000,1@2000');
+    fireEvent.click(within(cells[0]).getByRole('button', { name: 'Set as baseline' }));
+    expect(cells[0]).toHaveTextContent('baseline');
+    expect(cells[1]).not.toHaveTextContent('baseline');
+    expect(new URLSearchParams(window.location.search).get('baseline')).toEqual('1@1000');
+  });
+
+  it('does not resolve exact references against a fallback cluster', async () => {
+    setURL('?cluster=gone&mode=pick&jobs=1@1000,1@2000&metric=node_load1');
+    render(<JobComparePage />);
+    expect(await screen.findByText('The requested comparison cluster is unavailable.')).toBeInTheDocument();
+    expect(mockedGetJob).not.toHaveBeenCalled();
+  });
+
   it('reports failed jobs and retries', async () => {
-    mockedFetchCompareSeries.mockResolvedValueOnce({ series: seriesFor([1]), failedJobKeys: new Set(['a100-2']) });
+    mockedFetchCompareSeries.mockResolvedValueOnce({ series: seriesFor([1]), failedJobKeys: new Set(['a100-2@1000']) });
     setURL('?cluster=a100&metric=node_load1');
     render(<JobComparePage />);
     expect(await screen.findByText('1 of 2 jobs failed to load')).toBeInTheDocument();

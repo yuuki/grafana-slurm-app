@@ -1,5 +1,5 @@
 import { JobRecord } from '../../api/types';
-import { jobKey } from '../JobSearch/model';
+import { seriesKey, runRef, runLabel } from './runRef';
 import { DeviationResult, DeviationScorer, medianDeviationScorer } from './deviation';
 import { CompareSort, CompareViewState, OVERLAY_LINE_LIMIT, PROFILE_BINS } from './model';
 import { binSeries, jobEndTime, JobSeries, projectTimes, reduceLine, summarize } from './seriesTransform';
@@ -14,6 +14,7 @@ export interface ChartLineData {
 
 export interface CompareCellModel {
   key: string;
+  label: string;
   job: JobRecord;
   status: CellStatus;
   line: ChartLineData | null;
@@ -169,13 +170,16 @@ function sortCells(cells: CompareCellModel[], sort: CompareSort): CompareCellMod
 
 export function buildCompareView(input: BuildCompareViewInput): CompareViewModel {
   const { jobs, series, failedJobKeys, loading, view, now } = input;
+  const baseline = jobs.find((job) => runRef(job) === view.baselineJobId || String(job.jobId) === view.baselineJobId);
   const cells: CompareCellModel[] = jobs.map((job) => {
-    const key = jobKey(job.clusterId, job.jobId);
+    const key = seriesKey(job);
     const s = series.get(key);
     const status: CellStatus = s ? 'ready' : failedJobKeys.has(key) ? 'error' : loading ? 'loading' : 'no-data';
     const isRunning = job.endTime === 0;
     return {
       key,
+      label: view.pickedJobIds.includes(runRef(job)) || jobs.some((other) => other !== job && other.jobId === job.jobId)
+        ? runLabel(job) : String(job.jobId),
       job,
       status,
       line: s ? buildLine(s, job, view, now) : null,
@@ -184,7 +188,7 @@ export function buildCompareView(input: BuildCompareViewInput): CompareViewModel
         durationSec: job.startTime > 0 ? Math.max(jobEndTime(job, now) - job.startTime, 0) : 0,
       },
       deviation: undefined,
-      isBaseline: view.baselineJobId !== '' && String(job.jobId) === view.baselineJobId,
+      isBaseline: job === baseline,
       isRunning,
       endedAbnormally: ABNORMAL_END_STATES.has(job.state),
       excludedFromScoring: view.xAxis === 'progress' && isRunning,
@@ -209,6 +213,10 @@ export function selectOverlayCells(
   selectedJobIds: string[]
 ): { cells: CompareCellModel[]; truncated: boolean } {
   const ready = cells.filter((c) => c.status === 'ready');
-  const pool = selectedJobIds.length > 0 ? ready.filter((c) => selectedJobIds.includes(String(c.job.jobId))) : ready;
+  const pool = selectedJobIds.length > 0 ? ready.filter((c) => isSelected(selectedJobIds, c.job)) : ready;
   return { cells: pool.slice(0, OVERLAY_LINE_LIMIT), truncated: pool.length > OVERLAY_LINE_LIMIT };
+}
+
+export function isSelected(ids: string[], job: JobRecord): boolean {
+  return ids.includes(runRef(job)) || ids.includes(String(job.jobId));
 }

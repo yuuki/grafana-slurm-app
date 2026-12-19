@@ -53,6 +53,13 @@ export interface JobRecord {
   templateId: string;
 }
 
+export interface JobRun extends Pick<JobRecord,
+  'submitTime' | 'startTime' | 'endTime' | 'state' | 'nodeList' | 'exitCode'
+> {
+  failedNode?: string;
+  related: boolean;
+}
+
 export interface QueueJob extends Pick<JobRecord,
   'jobId' | 'name' | 'user' | 'account' | 'partition' | 'state' | 'nodeCount' | 'submitTime' | 'startTime' | 'endTime'
 > {

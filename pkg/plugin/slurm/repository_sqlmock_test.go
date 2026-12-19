@@ -35,9 +35,9 @@ const (
 	reFailedNodeColumnQuery            = "(?s)SELECT COUNT\\(\\*\\) FROM information_schema\\.COLUMNS.*TABLE_SCHEMA = DATABASE\\(\\).*TABLE_NAME = \\?.*COLUMN_NAME = 'failed_node'"
 	reSelectWithoutFailedNodeQuery     = "(?s)SELECT.*'' AS failed_node.*" + reJobTableAlias + ".*WHERE 1=1.*ORDER BY j\\.time_start DESC, j\\.id_job DESC LIMIT \\? OFFSET \\?$"
 	reNodeFilterWithoutFailedNodeQuery = "(?s)SELECT.*'' AS failed_node.*" + reJobTableAlias + ".*WHERE 1=1.*ORDER BY j\\.time_start DESC, j\\.id_job DESC LIMIT \\?$"
-	reGetJobWithoutFailedNodeQuery     = "(?s)SELECT.*'' AS failed_node.*" + reJobTableAlias + ".*WHERE j\\.id_job = \\?$"
+	reGetJobWithoutFailedNodeQuery     = "(?s)SELECT.*'' AS failed_node.*" + reJobTableAlias + ".*WHERE j\\.id_job = \\? ORDER BY j.time_submit DESC LIMIT 1$"
 	reTresQuery                        = "(?s)SELECT id, name FROM tres_table WHERE type = 'gres'"
-	reGetJobQuery                      = "(?s)SELECT.*COALESCE\\(j\\.failed_node, ''\\).*" + reJobTableAlias + ".*WHERE j\\.id_job = \\?$"
+	reGetJobQuery                      = "(?s)SELECT.*COALESCE\\(j\\.failed_node, ''\\).*" + reJobTableAlias + ".*WHERE j\\.id_job = \\? ORDER BY j.time_submit DESC LIMIT 1$"
 	// The keyset page query of both ListJobs paths: the node-filter query has
 	// the same shape and differs only in its LIMIT argument.
 	reKeysetSelectQuery = "(?s)SELECT.*COALESCE\\(j\\.failed_node, ''\\).*" + reJobTableAlias + ".*WHERE 1=1.*" +

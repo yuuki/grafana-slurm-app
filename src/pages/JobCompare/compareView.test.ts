@@ -38,16 +38,33 @@ function flatSeries(job: JobRecord, value: number): JobSeries {
 }
 
 function seriesFor(entries: Array<[JobRecord, number]>): Map<string, JobSeries> {
-  return new Map(entries.map(([job, value]) => [`a100-${job.jobId}`, flatSeries(job, value)]));
+  return new Map(entries.map(([job, value]) => [`a100-${job.jobId}@${job.submitTime}`, flatSeries(job, value)]));
 }
 
 describe('buildCompareView', () => {
+  it('aligns retries by elapsed time while keeping per-run overlays and baseline distinct', () => {
+    const failed = makeJob(12, 1000, 1600, 'NODE_FAIL');
+    const success = makeJob(12, 2000, 2600);
+    const model = buildCompareView({
+      jobs: [failed, success],
+      series: seriesFor([[failed, 20], [success, 80]]),
+      failedJobKeys: new Set(),
+      loading: false,
+      view: { ...DEFAULT_VIEW_STATE, baselineJobId: '12@2000' },
+      now: NOW,
+    });
+    expect(model.baselineLine).toMatchObject({ x: [0, 600], y: [80, 80] });
+    const overlay = selectOverlayCells(model.cells, ['12@1000']);
+    expect(overlay.cells).toHaveLength(1);
+    expect(overlay.cells[0]).toMatchObject({ isBaseline: false, line: { x: [0, 600], y: [20, 20] } });
+  });
+
   it('derives cell status from series, failures, and loading', () => {
     const jobs = [makeJob(1), makeJob(2), makeJob(3)];
     const input = {
       jobs,
       series: seriesFor([[jobs[0], 50]]),
-      failedJobKeys: new Set(['a100-2']),
+      failedJobKeys: new Set(['a100-2@10000']),
       view: DEFAULT_VIEW_STATE,
       now: NOW,
     };

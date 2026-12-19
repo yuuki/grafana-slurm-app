@@ -1382,3 +1382,32 @@ func TestExportPreservesSubmission(t *testing.T) {
 		t.Fatalf("export status=%d selector=%v", rec.Code, repo.lastSubmitTime)
 	}
 }
+
+func TestHandleJobRuns(t *testing.T) {
+	for _, tc := range []struct {
+		cluster, id, query, role string
+		status                   int
+	}{
+		{"a100", "42", "submitTime=101", "Viewer", http.StatusOK},
+		{"a100", "42", "", "Viewer", http.StatusBadRequest},
+		{"a100", "42", "submitTime=-1", "Viewer", http.StatusBadRequest},
+		{"a100", "bad", "submitTime=101", "Viewer", http.StatusBadRequest},
+		{"a100", "42", "submitTime=101", "Editor", http.StatusForbidden},
+		{"other", "42", "submitTime=101", "Viewer", http.StatusNotFound},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/jobs/"+tc.cluster+"/"+tc.id+"/runs?"+tc.query, nil)
+		req.SetPathValue("clusterId", tc.cluster)
+		req.SetPathValue("jobId", tc.id)
+		rec := httptest.NewRecorder()
+		listJobsTestApp(&stubJobRepository{}).handleJobRuns(rec, req.WithContext(backend.WithUser(req.Context(), &backend.User{Role: tc.role})))
+		if rec.Code != tc.status {
+			t.Errorf("%+v: got %d", tc, rec.Code)
+		}
+		if rec.Code == http.StatusOK {
+			var runs []slurm.Run
+			if err := json.Unmarshal(rec.Body.Bytes(), &runs); err != nil || len(runs) != 1 || runs[0].SubmitTime != 101 || !runs[0].Related {
+				t.Errorf("unexpected runs: %s", rec.Body.String())
+			}
+		}
+	}
+}

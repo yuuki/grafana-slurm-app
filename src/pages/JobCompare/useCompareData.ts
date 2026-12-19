@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClusterSummary, JobRecord } from '../../api/types';
 import { PrometheusMetricType } from '../JobDashboard/scenes/metricDiscovery';
-import { jobKey } from '../JobSearch/model';
+import { seriesKey } from './runRef';
 import { fetchCompareSeries } from './metricQuery';
 import { JobSeries } from './seriesTransform';
 
@@ -35,7 +35,7 @@ export function useCompareData({
   }));
   const [attempt, setAttempt] = useState(0);
   const jobsRef = useRef(jobs);
-  const jobsKey = jobs.map((job) => jobKey(job.clusterId, job.jobId)).join(',');
+  const jobsKey = jobs.map((job) => seriesKey(job)).join(',');
 
   useEffect(() => {
     jobsRef.current = jobs;
@@ -60,7 +60,7 @@ export function useCompareData({
         if (!cancelled) {
           setState({
             series: new Map(),
-            failedJobKeys: new Set(targetJobs.map((job) => jobKey(job.clusterId, job.jobId))),
+            failedJobKeys: new Set(targetJobs.map((job) => seriesKey(job))),
             loading: false,
             now,
           });

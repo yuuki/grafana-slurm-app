@@ -103,17 +103,17 @@ describe('computeStep', () => {
 describe('fetchCompareSeries', () => {
   beforeEach(() => mockFetch.mockReset());
 
-  it('queries mean/min/max once per batch and slices each job', async () => {
+  it('queries mean/min/max once and slices same-ID attempts by their own nodes and times', async () => {
     mockFetch.mockImplementation((req: { data: string }) => {
       const query = new URLSearchParams(req.data).get('query') ?? '';
       const offset = query.startsWith('min') ? -1 : query.startsWith('max') ? 1 : 0;
       return matrix([
-        { instance: 'n1', values: [[1000, String(10 + offset)], [2000, String(20 + offset)]] },
+        { instance: 'n1', values: [[1000, String(10 + offset)], [2000, String(20 + offset)], [5300, '999']] },
         { instance: 'n2', values: [[5000, String(30 + offset)]] },
       ]);
     });
     const result = await fetchCompareSeries({
-      jobs: [makeJob(1, 'n1', 1000, 4600), makeJob(2, 'n2', 5000, 8000)],
+      jobs: [makeJob(1, 'n1', 1000, 4600), makeJob(1, 'n2', 5000, 8000)],
       cluster,
       metricName: 'DCGM_FI_DEV_GPU_UTIL',
       metricType: 'gauge',
@@ -123,8 +123,8 @@ describe('fetchCompareSeries', () => {
     const firstQuery = new URLSearchParams(mockFetch.mock.calls[0][0].data).get('query');
     expect(firstQuery).toContain('instance=~"(n1|n2)"');
     expect(firstQuery).toContain('cluster="slurm-a100"');
-    expect(result.series.get('a100-1')).toEqual({ times: [1000, 2000], mean: [10, 20], min: [9, 19], max: [11, 21] });
-    expect(result.series.get('a100-2')?.mean).toEqual([30]);
+    expect(result.series.get('a100-1@1000')).toEqual({ times: [1000, 2000], mean: [10, 20], min: [9, 19], max: [11, 21] });
+    expect(result.series.get('a100-1@5000')?.mean).toEqual([30]);
     expect(result.failedJobKeys.size).toBe(0);
   });
 
@@ -137,7 +137,7 @@ describe('fetchCompareSeries', () => {
       metricType: 'gauge',
       now: 10_000,
     });
-    expect([...result.failedJobKeys]).toEqual(['a100-1']);
+    expect([...result.failedJobKeys]).toEqual(['a100-1@1000']);
     expect(result.series.size).toBe(0);
   });
 
@@ -150,6 +150,6 @@ describe('fetchCompareSeries', () => {
       now: 10_000,
     });
     expect(mockFetch).not.toHaveBeenCalled();
-    expect([...result.failedJobKeys]).toEqual(['a100-1']);
+    expect([...result.failedJobKeys]).toEqual(['a100-1@1000']);
   });
 });

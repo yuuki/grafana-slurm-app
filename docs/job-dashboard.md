@@ -17,6 +17,18 @@ A summary card grid at the top shows key job attributes:
 - **GPUs** - Total GPU count
 - **Pinned** - Number of user-pinned metrics
 
+## Run history
+
+When accounting has several records for the same cluster and job ID, **Run history** lists each submission with its state, start and end times, duration, allocated nodes, exit code and failed node when recorded. Click a submission time to open that run with its own time range and nodes. A link without `submitTime` opens the latest submission. A single record leaves the dashboard unchanged.
+
+Select two or more runs and click **Compare runs** to open [Metric Compare](./metric-compare.md) with their start times aligned. For example, compare GPU utilization before a node failure with the successful retry on a replacement node. Only runs that started and have allocated nodes are eligible. Up to 48 can be selected.
+
+### How retries are identified
+
+The plugin checks the cluster's accounting schema. The Slurm job table includes `restart_cnt` in [24.11](https://github.com/SchedMD/slurm/blob/slurm-24-11-0-1/src/plugins/accounting_storage/mysql/accounting_storage_mysql.c) and [25.11](https://github.com/SchedMD/slurm/blob/slurm-25-11-0-1/src/plugins/accounting_storage/mysql/accounting_storage_mysql.c). The [23.11 schema](https://github.com/SchedMD/slurm/blob/slurm-23-11-0-1/src/plugins/accounting_storage/mysql/accounting_storage_mysql.c) lacks it.
+
+Starting from the displayed record, the plugin follows consecutive restart counts for the same user, association, array task and heterogeneous job component. The earlier attempt must have failed, been preempted or been requeued and ended by the next submission. Gaps, counter resets and missing metadata stop the chain. **Unverified** records can be opened individually and are excluded from **Compare runs**.
+
 ## Metric Panels
 
 Below the metadata, metric panels display time-series graphs for the job's allocated nodes. Panels are organized into categories:

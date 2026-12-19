@@ -9,7 +9,7 @@ jest.mock('../JobDashboard/scenes/metricPanelsScene', () => ({
 }));
 
 const mockedBuild = buildMetricPreviewScene as jest.MockedFunction<typeof buildMetricPreviewScene>;
-const job = { clusterId: 'a100', jobId: 42, name: 'train' } as JobRecord;
+const job = { clusterId: 'a100', jobId: 42, name: 'train', submitTime: 1000 } as JobRecord;
 const cluster = { id: 'a100' } as ClusterSummary;
 
 describe('JobDetailModal', () => {
@@ -20,7 +20,7 @@ describe('JobDetailModal', () => {
     mockedBuild.mockReturnValue({ Component } as unknown as ReturnType<typeof buildMetricPreviewScene>);
     const onDismiss = jest.fn();
     render(<JobDetailModal job={job} cluster={cluster} metricName="DCGM_FI_DEV_GPU_UTIL" metricType="gauge" onDismiss={onDismiss} />);
-    expect(screen.getByText('#42 train · DCGM_FI_DEV_GPU_UTIL')).toBeInTheDocument();
+    expect(screen.getByText(`#42 · ${new Date(1000000).toLocaleString()} train · DCGM_FI_DEV_GPU_UTIL`)).toBeInTheDocument();
     expect(screen.getByTestId('preview-scene')).toBeInTheDocument();
     expect(mockedBuild).toHaveBeenCalledWith(
       job,
@@ -28,7 +28,7 @@ describe('JobDetailModal', () => {
       expect.objectContaining({ metricName: 'DCGM_FI_DEV_GPU_UTIL', legendFormat: '{{instance}} / GPU {{gpu}}' }),
       'raw'
     );
-    expect(screen.getByRole('link', { name: /Open job dashboard/ })).toHaveAttribute('href', '/a/yuuki-slurm-app/jobs/a100/42');
+    expect(screen.getByRole('link', { name: /Open job dashboard/ })).toHaveAttribute('href', '/a/yuuki-slurm-app/jobs/a100/42?submitTime=1000');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onDismiss).toHaveBeenCalled();
   });

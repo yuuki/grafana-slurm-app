@@ -5,6 +5,7 @@ import { buildListJobsParams, SearchFilters, timelineRangeFromURLParams } from '
 import { makeRelativeTimeRange } from '../JobSearch/timelineRange';
 import { isGpuMetric } from './metricCatalog';
 import { COMPARE_JOB_LIMIT, DEFAULT_COMPARE_RAW_FROM, DEFAULT_COMPARE_RAW_TO } from './model';
+import { seriesKey } from './runRef';
 
 const PICK_CONCURRENCY = 6;
 
@@ -24,16 +25,30 @@ export async function loadFilterJobSet(
   return { jobs: response.jobs.slice(0, COMPARE_JOB_LIMIT), total: response.total };
 }
 
+export async function resolveJobRef(clusterId: string, ref: string): Promise<JobRecord> {
+  const [id, submitted] = ref.split('@');
+  if (submitted === undefined) {
+    return getJob(clusterId, id);
+  }
+  const job = await getJob(clusterId, id, undefined, Number(submitted));
+  if (job.submitTime !== Number(submitted) || job.jobId !== Number(id) || job.clusterId !== clusterId) {
+    throw new Error('Job submission not found');
+  }
+  return job;
+}
+
 export async function loadPickedJobs(clusterId: string, ids: string[]): Promise<{ jobs: JobRecord[]; missingIds: string[] }> {
   const targets = ids.slice(0, COMPARE_JOB_LIMIT);
   const jobs: JobRecord[] = [];
   const missingIds: string[] = [];
   for (let i = 0; i < targets.length; i += PICK_CONCURRENCY) {
     const chunk = targets.slice(i, i + PICK_CONCURRENCY);
-    const settled = await Promise.allSettled(chunk.map((id) => getJob(clusterId, id)));
+    const settled = await Promise.allSettled(chunk.map((id) => resolveJobRef(clusterId, id)));
     settled.forEach((outcome, index) => {
       if (outcome.status === 'fulfilled') {
-        jobs.push(outcome.value);
+        if (!jobs.some((job) => seriesKey(job) === seriesKey(outcome.value))) {
+          jobs.push(outcome.value);
+        }
       } else {
         missingIds.push(chunk[index]);
       }
@@ -47,7 +62,7 @@ export function finalizeJobSet(
   { metric, baseline }: { metric: string; baseline: JobRecord | null }
 ): { jobs: JobRecord[]; hiddenNonGpu: number } {
   let list = jobs;
-  if (baseline && !list.some((job) => String(job.jobId) === String(baseline.jobId))) {
+  if (baseline && !list.some((job) => seriesKey(job) === seriesKey(baseline))) {
     // Jobs arrive newest first, so the oldest job makes room for the baseline.
     list = [baseline, ...list].slice(0, COMPARE_JOB_LIMIT);
   }

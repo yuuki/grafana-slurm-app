@@ -29,6 +29,10 @@ type stubJobRepository struct {
 	lastNodeStatsLimit int64
 }
 
+func (s *stubJobRepository) JobRuns(_ context.Context, _ uint32, selected int64) ([]slurm.Run, error) {
+	return []slurm.Run{{SubmitTime: selected, Related: true}}, nil
+}
+
 func (s *stubJobRepository) Queue(_ context.Context, filter slurm.JobFilter, from, to int64) (slurm.QueueSnapshot, error) {
 	s.lastListOpts = slurm.ListJobsOptions{JobFilter: filter, From: from, To: to}
 	return slurm.QueueSnapshot{Jobs: []slurm.QueueJob{{JobID: 42, State: "PENDING"}}, AsOf: 200, Limit: 10000}, nil

@@ -97,15 +97,19 @@ type ListMetadataValuesOptions struct {
 
 // JobState maps slurmdbd integer states to human-readable strings.
 var JobState = map[int]string{
-	0: "PENDING",
-	1: "RUNNING",
-	2: "SUSPENDED",
-	3: "COMPLETED",
-	4: "CANCELLED",
-	5: "FAILED",
-	6: "TIMEOUT",
-	7: "NODE_FAIL",
-	8: "PREEMPTED",
+	0:    "PENDING",
+	1:    "RUNNING",
+	2:    "SUSPENDED",
+	3:    "COMPLETED",
+	4:    "CANCELLED",
+	5:    "FAILED",
+	6:    "TIMEOUT",
+	7:    "NODE_FAIL",
+	8:    "PREEMPTED",
+	9:    "BOOT_FAIL",
+	10:   "DEADLINE",
+	11:   "OUT_OF_MEMORY",
+	1024: "REQUEUED",
 }
 
 // StateFromString returns the integer state for a given state string,
