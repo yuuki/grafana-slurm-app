@@ -18,6 +18,7 @@ var (
 )
 
 type JobRepository interface {
+	JobRuns(ctx context.Context, jobID uint32, selected int64) ([]slurm.Run, error)
 	Queue(ctx context.Context, filter slurm.JobFilter, from, to int64) (slurm.QueueSnapshot, error)
 	ListJobs(ctx context.Context, opts slurm.ListJobsOptions) (slurm.JobPage, error)
 	ListMetadataValues(ctx context.Context, opts slurm.ListMetadataValuesOptions) ([]string, error)
@@ -217,6 +218,18 @@ func (s *CatalogService) NodeHealth(
 		Truncated: truncated,
 		Nodes:     nodes,
 	}, nil
+}
+
+func (s *CatalogService) JobRuns(ctx context.Context, user *backend.User, clusterID string, jobID uint32, selected int64) ([]slurm.Run, error) {
+	cluster, err := s.getCluster(clusterID, user)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := s.repoProvider(cluster)
+	if err != nil {
+		return nil, fmt.Errorf("creating repository for cluster %s: %w", cluster.ID, err)
+	}
+	return repo.JobRuns(ctx, jobID, selected)
 }
 
 func (s *CatalogService) GetJob(ctx context.Context, user *backend.User, clusterID string, jobID uint32, templateOverride string, submitTime *int64) (*JobRecord, error) {

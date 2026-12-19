@@ -1,5 +1,6 @@
 import { JobRecord } from '../../api/types';
 import { filtersFromURLParams, filtersToURLParams, SearchFilters } from '../JobSearch/model';
+import { runRef, validRef } from './runRef';
 
 export const COMPARE_JOB_LIMIT = 48;
 export const OVERLAY_LINE_LIMIT = 10;
@@ -56,7 +57,6 @@ const COLUMNS: readonly CompareColumns[] = ['auto', '2', '3', '4', '6'];
 const JOB_SET_MODES: readonly JobSetMode[] = ['filter', 'pick'];
 
 const METRIC_NAME_PATTERN = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
-const JOB_ID_PATTERN = /^[0-9]+$/;
 
 export function isValidMetricName(name: string): boolean {
   return METRIC_NAME_PATTERN.test(name);
@@ -70,10 +70,8 @@ function parseIdList(value: string | null): string[] | undefined {
   if (!value) {
     return undefined;
   }
-  return value
-    .split(',')
-    .map((id) => id.trim())
-    .filter((id) => JOB_ID_PATTERN.test(id));
+  const ids = value.split(',').map((id) => id.trim()).filter(validRef);
+  return [...new Set(ids)];
 }
 
 export function viewStateToURLParams(state: CompareViewState): URLSearchParams {
@@ -153,7 +151,7 @@ export function viewStateFromURLParams(params: URLSearchParams): Partial<Compare
     state.elapsedLimitHours = xlimit;
   }
   const baseline = params.get('baseline');
-  if (baseline && JOB_ID_PATTERN.test(baseline)) {
+  if (baseline && validRef(baseline)) {
     state.baselineJobId = baseline;
   }
   const mode = pickEnum(params.get('mode'), JOB_SET_MODES);
@@ -204,11 +202,15 @@ export function buildCompareFromSearchParams(
 }
 
 export function buildCompareFromJobParams(
-  job: Pick<JobRecord, 'clusterId' | 'jobId' | 'user' | 'name'>,
+  job: Pick<JobRecord, 'clusterId' | 'jobId' | 'user' | 'name'> & { submitTime?: number },
   metricName: string
 ): URLSearchParams {
   return buildCompareURLParams(
-    { ...DEFAULT_VIEW_STATE, metric: metricName, baselineJobId: String(job.jobId) },
+    {
+      ...DEFAULT_VIEW_STATE,
+      metric: metricName,
+      baselineJobId: job.submitTime === undefined ? String(job.jobId) : runRef({ jobId: job.jobId, submitTime: job.submitTime }),
+    },
     { clusterId: job.clusterId, user: job.user, name: job.name },
     { from: COMPARE_FROM_JOB_RAW_FROM, to: DEFAULT_COMPARE_RAW_TO }
   );

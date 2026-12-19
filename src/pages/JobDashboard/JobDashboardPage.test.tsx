@@ -10,9 +10,10 @@ jest.mock('@grafana/ui', () => {
   const React = require('react');
   const mockTheme = {
     colors: {
-      border: { medium: '#ccc' },
+      border: { medium: '#ccc', weak: '#eee' },
+      action: { selected: '#ddd' },
       background: { primary: '#fff', secondary: '#f5f5f5' },
-      text: { primary: '#111', secondary: '#666' },
+      text: { primary: '#111', secondary: '#666', link: '#1f60c4' },
       primary: { main: '#5794f2', transparent: 'rgba(87, 148, 242, 0.15)', text: '#1f60c4' },
     },
     spacing: (v: number) => `${v * 8}px`,
@@ -103,6 +104,7 @@ const collectMetricOutlierScores = jest.fn();
 
 jest.mock('../../api/slurmApi', () => ({
   exportDashboard: jest.fn(),
+  getJobRuns: async () => [],
   listClusters: () => listClusters(),
   getJob: (...args: unknown[]) => getJob(...args),
   autoFilterMetrics: (...args: unknown[]) => autoFilterMetrics(...args),

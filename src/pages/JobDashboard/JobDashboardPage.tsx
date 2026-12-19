@@ -18,6 +18,7 @@ import {
   saveJobDashboardPanelSelection,
   saveMetricExplorerSortBy,
 } from '../../storage/userPreferences';
+import { RunHistory } from './components/RunHistory';
 import { MetricExplorer, MetricExplorerSortBy } from './components/MetricExplorer';
 import { buildJobDashboardScene } from './scenes/jobDashboardScene';
 import { discoverJobMetrics, MetricExplorerEntry, parseMetricKey } from './scenes/metricDiscovery';
@@ -789,7 +790,7 @@ function JobDashboard({ meta: _meta, clusterId, jobId, submitTime }: Props & { s
       const result = await exportDashboard({
         clusterId,
         jobId: Number(jobId),
-        submitTime,
+        submitTime: job!.submitTime,
         folderUid: folderUid || undefined,
         panels,
       });
@@ -930,6 +931,8 @@ function JobDashboard({ meta: _meta, clusterId, jobId, submitTime }: Props & { s
         onOpenLabelModal={() => setLabelModalOpen(true)}
         onOpenExportModal={() => setExportModalOpen(true)}
       />
+
+      <RunHistory key={`${clusterId}/${jobId}/${job.submitTime}`} job={job} />
 
       <ExportDashboardModal
         isOpen={exportModalOpen}

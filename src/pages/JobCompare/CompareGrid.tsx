@@ -4,7 +4,7 @@ import { GrafanaTheme2 } from '@grafana/data';
 import { useStyles2 } from '@grafana/ui';
 import { CompareCell, CompareCellActions } from './CompareCell';
 import { formatValue, formatXValue } from './chartScale';
-import { CompareViewModel } from './compareView';
+import { CompareViewModel, isSelected } from './compareView';
 import { CompareViewState } from './model';
 
 interface Props extends CompareCellActions {
@@ -46,7 +46,7 @@ export function CompareGrid({ model, state, onOpen, onToggleSelect, onSetBaselin
             baselineLine={model.baselineLine}
             height={height}
             showDeviation={state.sort === 'deviation'}
-            selected={state.selectedJobIds.includes(String(cell.job.jobId))}
+            selected={isSelected(state.selectedJobIds, cell.job)}
             cursorX={cursorX}
             onCursorChange={setCursorX}
             onOpen={onOpen}

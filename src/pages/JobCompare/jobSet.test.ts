@@ -60,6 +60,13 @@ describe('job set loading', () => {
     expect(result.missingIds).toEqual(['2']);
   });
 
+  it('rejects mismatched submissions and deduplicates a legacy ID resolving to the same row', async () => {
+    mockedGetJob.mockResolvedValue(makeJob(1));
+    const result = await loadPickedJobs('a100', ['1@1000', '1', '1@900']);
+    expect(result.jobs).toEqual([makeJob(1)]);
+    expect(result.missingIds).toEqual(['1@900']);
+  });
+
   it('caps picked jobs at 48', async () => {
     mockedGetJob.mockImplementation(async (_cluster, id) => makeJob(Number(id)));
     const ids = Array.from({ length: 60 }, (_, i) => String(i + 1));

@@ -3,7 +3,7 @@ import { css, cx } from '@emotion/css';
 import { GrafanaTheme2 } from '@grafana/data';
 import { IconButton, useStyles2, useTheme2 } from '@grafana/ui';
 import { getJobStateTimelineColor } from '../JobSearch/jobStateStyles';
-import { formatDuration } from '../JobSearch/jobTime';
+import { formatDuration, formatTimestamp } from '../JobSearch/jobTime';
 import { ChartMarker, ChartSeries, CompareChart } from './CompareChart';
 import { formatValue, formatXValue } from './chartScale';
 import { ChartLineData, CompareCellModel, computeYDomain } from './compareView';
@@ -134,7 +134,7 @@ export function CompareCell({
         xDomain={xDomain}
         yDomain={yDomain ?? computeYDomain([line, baselineLine]) ?? [0, 1]}
         height={height}
-        ariaLabel={`Series for job ${job.jobId}`}
+        ariaLabel={`Series for job ${cell.label}`}
         cursorX={cursorX}
         cursorColor={theme.colors.text.secondary}
         markers={markers}
@@ -160,7 +160,7 @@ export function CompareCell({
   return (
     <div
       role="group"
-      aria-label={`Job ${job.jobId}`}
+      aria-label={`Job ${cell.label}`}
       data-flagged={flagged ? 'true' : undefined}
       className={cx(styles.cell, flagged && styles.flagged, selected && styles.selected)}
     >
@@ -181,6 +181,7 @@ export function CompareCell({
           <IconButton name="external-link-alt" size="sm" tooltip="Open job dashboard" onClick={() => onOpenDashboard(cell)} />
         </span>
       </div>
+      {cell.label !== String(job.jobId) && <div className={styles.footer}>{formatTimestamp(job.submitTime)}</div>}
       {renderBody()}
       <div className={styles.footer}>{readout}</div>
       {showDeviation && deviation && (

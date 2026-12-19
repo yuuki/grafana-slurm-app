@@ -217,6 +217,22 @@ func parseSubmitTime(query url.Values) (*int64, error) {
 	return new(int64(submitted)), nil
 }
 
+func (a *App) handleJobRuns(w http.ResponseWriter, r *http.Request) {
+	clusterID := r.PathValue("clusterId")
+	jobID, err := strconv.ParseUint(r.PathValue("jobId"), 10, 32)
+	submitted, timeErr := parseSubmitTime(r.URL.Query())
+	if clusterID == "" || err != nil || timeErr != nil || submitted == nil {
+		writeJSONError(w, http.StatusBadRequest, "expected cluster, job ID and submitTime")
+		return
+	}
+	runs, err := a.catalog.JobRuns(r.Context(), backend.UserFromContext(r.Context()), clusterID, uint32(jobID), *submitted)
+	if err != nil {
+		a.writeCatalogError(w, err, "Failed to get job runs")
+		return
+	}
+	writeJSON(w, http.StatusOK, runs)
+}
+
 func (a *App) handleGetJob(w http.ResponseWriter, r *http.Request) {
 	clusterID := r.PathValue("clusterId")
 	if clusterID == "" {

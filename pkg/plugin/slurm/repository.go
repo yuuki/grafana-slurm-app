@@ -429,6 +429,8 @@ func (r *Repository) GetJob(ctx context.Context, jobID uint32, submitTime *int64
 	if submitTime != nil {
 		query += " AND j.time_submit = ?"
 		args = append(args, *submitTime)
+	} else {
+		query += " ORDER BY j.time_submit DESC LIMIT 1"
 	}
 	row := r.db.QueryRowContext(ctx, query, args...)
 

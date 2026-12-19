@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { css } from '@emotion/css';
 import { GrafanaTheme2, TimeRange } from '@grafana/data';
 import { Alert, Button, LoadingPlaceholder, useStyles2 } from '@grafana/ui';
-import { getJob, listClusters } from '../../api/slurmApi';
+import { listClusters } from '../../api/slurmApi';
 import { ClusterSummary, JobRecord } from '../../api/types';
 import { PLUGIN_ID } from '../../constants';
 import { loadCompareViewPreferences, saveCompareViewPreferences } from '../../storage/userPreferences';
@@ -15,7 +15,7 @@ import { CompareOverlay } from './CompareOverlay';
 import { CompareToolbar } from './CompareToolbar';
 import { buildCompareView, CompareCellModel } from './compareView';
 import { JobDetailModal } from './JobDetailModal';
-import { finalizeJobSet, loadCompareTimeRange, loadFilterJobSet, loadPickedJobs } from './jobSet';
+import { finalizeJobSet, loadCompareTimeRange, loadFilterJobSet, loadPickedJobs, resolveJobRef } from './jobSet';
 import { JobSetBar } from './JobSetBar';
 import { fetchMetricTypes, listMetricNames, resolveMetricType } from './metricCatalog';
 import { MetricPicker } from './MetricPicker';
@@ -28,6 +28,7 @@ import {
   viewStateFromURLParams,
 } from './model';
 import { useCompareData } from './useCompareData';
+import { runRef } from './runRef';
 
 interface JobSetState {
   jobs: JobRecord[];
@@ -56,7 +57,7 @@ export function JobComparePage() {
   const [initialParams] = useState(() => new URLSearchParams(window.location.search));
   const [view, setView] = useState<CompareViewState>(() => ({
     ...DEFAULT_VIEW_STATE,
-    ...loadCompareViewPreferences(),
+    ...(initialParams.get('jobs')?.includes('@') ? {} : loadCompareViewPreferences()),
     ...viewStateFromURLParams(initialParams),
   }));
   const [filters, setFilters] = useState<SearchFilters>(() => ({
@@ -85,6 +86,12 @@ export function JobComparePage() {
         if (cancelled) {
           return;
         }
+        const requested = initialParams.get('cluster');
+        const pinned = ['jobs', 'baseline', 'sel'].some((key) => initialParams.get(key)?.includes('@'));
+        if (pinned && !response.clusters.some((c) => c.id === requested)) {
+          setClusterError('The requested comparison cluster is unavailable.');
+          return;
+        }
         setClusters(response.clusters);
         const resolve = (current: SearchFilters) => {
           const clusterId = getNextClusterId(response.clusters, current.clusterId);
@@ -106,11 +113,11 @@ export function JobComparePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialParams]);
 
   const pickedKey = view.pickedJobIds.join(',');
   useEffect(() => {
-    if (loadingClusters || !applied.filters.clusterId) {
+    if (loadingClusters || !cluster) {
       return;
     }
     let cancelled = false;
@@ -134,28 +141,32 @@ export function JobComparePage() {
     return () => {
       cancelled = true;
     };
-  }, [applied, loadingClusters, view.jobSetMode, pickedKey]);
+  }, [applied, loadingClusters, cluster, view.jobSetMode, pickedKey]);
 
   useEffect(() => {
     const id = view.baselineJobId;
     const clusterId = applied.filters.clusterId;
-    if (!id || !clusterId) {
+    if (!id || !cluster) {
       setBaselineJob(null);
       return;
     }
-    const inSet = jobSet.jobs.find((job) => String(job.jobId) === id);
+    const inSet = jobSet.jobs.find((job) => job.clusterId === clusterId && (runRef(job) === id || String(job.jobId) === id));
     if (inSet) {
       setBaselineJob(inSet);
       return;
     }
+    if (view.jobSetMode === 'pick' && view.pickedJobIds.includes(id)) {
+      setBaselineJob(null);
+      return;
+    }
     let cancelled = false;
-    getJob(clusterId, id)
+    resolveJobRef(clusterId, id)
       .then((job) => !cancelled && setBaselineJob(job))
       .catch(() => !cancelled && setBaselineJob(null));
     return () => {
       cancelled = true;
     };
-  }, [view.baselineJobId, applied.filters.clusterId, jobSet.jobs]);
+  }, [view.baselineJobId, view.jobSetMode, view.pickedJobIds, applied.filters.clusterId, cluster, jobSet.jobs]);
 
   useEffect(() => {
     if (!cluster) {
@@ -193,9 +204,10 @@ export function JobComparePage() {
   }, [view, applied]);
 
   const metricType = view.metric ? resolveMetricType(view.metric, metricTypes) : 'unknown';
+  const activeBaseline = baselineJob?.clusterId === cluster?.id ? baselineJob : null;
   const displayed = useMemo(
-    () => finalizeJobSet(jobSet.jobs, { metric: view.metric, baseline: baselineJob }),
-    [jobSet.jobs, view.metric, baselineJob]
+    () => finalizeJobSet(jobSet.jobs.filter((job) => job.clusterId === cluster?.id), { metric: view.metric, baseline: activeBaseline }),
+    [jobSet.jobs, view.metric, activeBaseline, cluster]
   );
   // Wait for metadata so a counter is not first queried as a gauge.
   const data = useCompareData({
@@ -222,9 +234,14 @@ export function JobComparePage() {
       const nextFilters = next ?? filters;
       setFilters(nextFilters);
       setApplied({ filters: nextFilters, timeRange });
-      patchView({ jobSetMode: 'filter', pickedJobIds: [], selectedJobIds: [] });
+      patchView({
+        jobSetMode: 'filter',
+        pickedJobIds: [],
+        selectedJobIds: [],
+        ...(nextFilters.clusterId !== applied.filters.clusterId ? { baselineJobId: '' } : {}),
+      });
     },
-    [filters, timeRange, patchView]
+    [filters, timeRange, patchView, applied.filters.clusterId]
   );
 
   const changeTimeRange = useCallback(
@@ -238,9 +255,13 @@ export function JobComparePage() {
   const cellActions = {
     onOpen: (cell: CompareCellModel) => setDetailCell(cell),
     onToggleSelect: (cell: CompareCellModel) =>
-      setView((current) => ({ ...current, selectedJobIds: toggleJobSelection(current.selectedJobIds, String(cell.job.jobId)) })),
-    onSetBaseline: (cell: CompareCellModel) => patchView({ baselineJobId: cell.isBaseline ? '' : String(cell.job.jobId) }),
-    onOpenDashboard: (cell: CompareCellModel) => navigateToJobPage(cell.job.clusterId, cell.job.jobId),
+      setView((current) => {
+        const legacyId = String(cell.job.jobId);
+        const id = current.selectedJobIds.includes(legacyId) ? legacyId : runRef(cell.job);
+        return { ...current, selectedJobIds: toggleJobSelection(current.selectedJobIds, id) };
+      }),
+    onSetBaseline: (cell: CompareCellModel) => patchView({ baselineJobId: cell.isBaseline ? '' : runRef(cell.job) }),
+    onOpenDashboard: (cell: CompareCellModel) => navigateToJobPage(cell.job.clusterId, cell.job.jobId, cell.job.submitTime),
   };
 
   const failedCount = model.cells.filter((cell) => cell.status === 'error').length;
@@ -313,7 +334,7 @@ export function JobComparePage() {
             total={jobSet.total}
             hiddenNonGpu={displayed.hiddenNonGpu}
             missingIds={jobSet.missingIds}
-            baseline={baselineJob}
+            baseline={activeBaseline}
             onFiltersChange={setFilters}
             onApplyFilter={applyFilter}
             onTimeRangeChange={changeTimeRange}

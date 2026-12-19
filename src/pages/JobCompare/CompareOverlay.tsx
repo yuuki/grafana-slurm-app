@@ -70,7 +70,7 @@ export function CompareOverlay({ model, state, height = 360 }: Props) {
       <td>
         <span className={styles.swatch} style={{ background: color }} />
       </td>
-      <td>{`#${cell.job.jobId}${cell.isBaseline ? ' (baseline)' : ''}`}</td>
+      <td>{`#${cell.label}${cell.isBaseline ? ' (baseline)' : ''}`}</td>
       <td>{cell.job.name}</td>
       <td>{formatValue(cell.stats.mean)}</td>
       <td>{formatValue(cell.stats.p95)}</td>
@@ -106,7 +106,7 @@ export function CompareOverlay({ model, state, height = 360 }: Props) {
         </thead>
         <tbody>
           {baselineCell && renderRow(baselineCell, BASELINE_ID, theme.colors.text.secondary, 'legend-baseline')}
-          {lineCells.map((cell, index) => renderRow(cell, cell.key, colorFor(index), `legend-${cell.job.jobId}`))}
+          {lineCells.map((cell, index) => renderRow(cell, cell.key, colorFor(index), `legend-${cell.label}`))}
         </tbody>
       </table>
     </div>

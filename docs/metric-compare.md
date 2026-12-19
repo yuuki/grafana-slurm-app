@@ -8,6 +8,12 @@ Metric Compare draws one time series per job for a single metric, so you can com
 - **Job Search**: tick jobs in the table and click **Compare metric (n)** to compare exactly those jobs. With nothing ticked, the button opens Metric Compare with your current search filter.
 - **Job Dashboard**: in Metric Explorer, click the **Compare across jobs** icon button on a metric card. Metric Compare opens with that metric, jobs with the same user and job name from the last 30 days, and the current job as the baseline.
 
+## Comparing retries
+
+In [Job Dashboard](./job-dashboard.md#run-history), select attempts and click **Compare runs**. The chart starts on the **Elapsed** axis and uses the most recent selected successful run as the baseline, if available. Use the anchor icon to change the baseline. The initial metric is GPU utilization for a GPU job or `node_load1` otherwise. You can switch to a network counter or another metric.
+
+Each attempt has its own submission timestamp, execution window and node set. The URL includes the cluster and uses `jobId@submitTime` (Unix seconds) in `jobs`, `baseline` and `sel`. You can reopen a shared comparison after another requeue. Missing attempts are reported individually. Older links using numeric job IDs still work.
+
 ## Choosing what to compare
 
 - **Metric**: pick a metric from the list. Common GPU training metrics appear under **Suggested**. Counter metrics are shown as `rate(...[5m])`.

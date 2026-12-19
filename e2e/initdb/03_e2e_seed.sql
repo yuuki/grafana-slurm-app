@@ -129,3 +129,19 @@ INSERT INTO gpu_cluster_job_table
 VALUES
   (29003, 101, 'queue_retry', 'batch-a', 8, UNIX_TIMESTAMP()-3600, UNIX_TIMESTAMP()-3300, UNIX_TIMESTAMP()-1800, 'gpu-node001', 1),
   (29003, 101, 'queue_retry', 'batch-a', 0, UNIX_TIMESTAMP()-1799, 0, 0, '', 0);
+
+-- An older, unrelated submission followed by a failed run and a successful retry.
+INSERT INTO gpu_cluster_assoc_table
+  (creation_time, id_assoc, user, acct, `partition`, parent_acct, id_parent, is_def)
+VALUES (UNIX_TIMESTAMP()-864000, 102, 'retry_user', 'retry-team', '', 'root', 0, 1);
+
+INSERT INTO gpu_cluster_job_table
+  (id_job, id_assoc, id_user, job_name, `partition`, state, time_submit, time_start, time_end,
+   nodelist, nodes_alloc, restart_cnt, failed_node, exit_code, tres_alloc)
+VALUES
+  (29004, 102, 10102, 'old_job', 'gpu-a100', 3, UNIX_TIMESTAMP()-9600, UNIX_TIMESTAMP()-9500, UNIX_TIMESTAMP()-9000,
+   'gpu-node009', 1, 0, NULL, 0, 'gres/gpu=8'),
+  (29004, 102, 10102, 'retry_job', 'gpu-a100', 7, UNIX_TIMESTAMP()-7200, UNIX_TIMESTAMP()-7100, UNIX_TIMESTAMP()-5400,
+   'gpu-node010', 1, 0, 'gpu-node010', 1, 'gres/gpu=8'),
+  (29004, 102, 10102, 'retry_job', 'gpu-a100', 3, UNIX_TIMESTAMP()-5399, UNIX_TIMESTAMP()-5300, UNIX_TIMESTAMP()-1800,
+   'gpu-node011', 1, 1, NULL, 0, 'gres/gpu=8');

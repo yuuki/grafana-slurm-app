@@ -43,6 +43,7 @@ func NewApp(ctx context.Context, appSettings backend.AppInstanceSettings) (insta
 	mux.HandleFunc("GET /api/jobs/queue", app.handleQueue)
 	mux.HandleFunc("GET /api/jobs/metadata/options", app.handleListJobMetadataOptions)
 	mux.HandleFunc("GET /api/jobs/{clusterId}/{jobId}", app.handleGetJob)
+	mux.HandleFunc("GET /api/jobs/{clusterId}/{jobId}/runs", app.handleJobRuns)
 	mux.HandleFunc("GET /api/templates", app.handleListTemplates)
 	mux.HandleFunc("POST /api/dashboards/export", app.handleExportDashboard)
 	mux.HandleFunc("POST /api/metrics/auto-filter", app.handleAutoFilterMetrics)

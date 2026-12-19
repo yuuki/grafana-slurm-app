@@ -38,7 +38,7 @@ function renderOverlay(count: number, overrides: Partial<typeof DEFAULT_VIEW_STA
   const state = { ...DEFAULT_VIEW_STATE, layout: 'overlay' as const, sort: 'job-id' as const, ...overrides };
   const model = buildCompareView({
     jobs,
-    series: new Map(jobs.map((job) => [`a100-${job.jobId}`, flat(job.jobId)])),
+    series: new Map(jobs.map((job) => [`a100-${job.jobId}@${job.submitTime}`, flat(job.jobId)])),
     failedJobKeys: new Set(),
     loading: false,
     view: state,
@@ -52,17 +52,17 @@ describe('CompareOverlay', () => {
     renderOverlay(3);
     expect(screen.getByRole('img', { name: 'Overlay of job series' })).toBeInTheDocument();
     expect(screen.getByTestId('legend-1')).toHaveTextContent('#1');
-    expect(screen.getByTestId('line-a100-3')).toBeInTheDocument();
+    expect(screen.getByTestId('line-a100-3@0')).toBeInTheDocument();
     expect(screen.queryByText(/Overlay shows up to/)).toBeNull();
   });
 
   it('dims other lines while a legend row is hovered', () => {
     renderOverlay(3);
     fireEvent.mouseEnter(screen.getByTestId('legend-2'));
-    expect(screen.getByTestId('line-a100-1')).toHaveAttribute('stroke-opacity', '0.2');
-    expect(screen.getByTestId('line-a100-2')).toHaveAttribute('stroke-opacity', '1');
+    expect(screen.getByTestId('line-a100-1@0')).toHaveAttribute('stroke-opacity', '0.2');
+    expect(screen.getByTestId('line-a100-2@0')).toHaveAttribute('stroke-opacity', '1');
     fireEvent.mouseLeave(screen.getByTestId('legend-2'));
-    expect(screen.getByTestId('line-a100-1')).toHaveAttribute('stroke-opacity', '1');
+    expect(screen.getByTestId('line-a100-1@0')).toHaveAttribute('stroke-opacity', '1');
   });
 
   it('warns when more than 10 jobs are available', () => {
@@ -74,7 +74,7 @@ describe('CompareOverlay', () => {
   it('draws the baseline as a separate thick line', () => {
     renderOverlay(3, { baselineJobId: '2' });
     expect(screen.getByTestId('line-baseline')).toHaveAttribute('stroke-width', '3');
-    expect(screen.queryByTestId('line-a100-2')).toBeNull();
+    expect(screen.queryByTestId('line-a100-2@0')).toBeNull();
     expect(screen.getByTestId('legend-baseline')).toHaveTextContent('#2 (baseline)');
   });
 });

@@ -9,6 +9,7 @@ import { applyFilterValue, MetadataField, SearchFilters } from '../JobSearch/mod
 import { navigateToJobPage } from '../JobSearch/navigation';
 import { timelineRangeToRawValues } from '../JobSearch/timelineRange';
 import { COMPARE_JOB_LIMIT, JobSetMode } from './model';
+import { runLabel } from './runRef';
 
 interface Props {
   clusters: ClusterSummary[];
@@ -144,7 +145,7 @@ export function JobSetBar({
         {hiddenNonGpu > 0 && <span className={styles.muted}>{`${hiddenNonGpu} jobs hidden (no GPUs)`}</span>}
         {baseline && (
           <span className={styles.chip}>
-            {`Baseline: #${baseline.jobId} ${baseline.name}`}
+            {`Baseline: #${baseline.submitTime ? runLabel(baseline) : baseline.jobId} ${baseline.name}`}
             <IconButton name="times" size="sm" tooltip="Clear baseline" onClick={onClearBaseline} />
           </span>
         )}

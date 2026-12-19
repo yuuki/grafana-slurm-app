@@ -6,6 +6,7 @@ import {
   AutoFilterMetricsResponse,
   GrafanaOrgUserSummary,
   JobRecord,
+  JobRun,
   LinkedDashboardSummary,
   ListClustersResponse,
   ListJobMetadataOptionsParams,
@@ -47,6 +48,10 @@ export async function getQueue({ limit, cursor, ...filters }: ListJobsParams): P
 
 export async function listJobMetadataOptions(params: ListJobMetadataOptionsParams): Promise<ListJobMetadataOptionsResponse> {
   return getBackendSrv().get(buildResourceUrl('/api/jobs/metadata/options', params as unknown as Record<string, unknown>));
+}
+
+export async function getJobRuns(clusterId: string, jobId: number, submitTime: number): Promise<JobRun[]> {
+  return getBackendSrv().get(buildResourceUrl(`/api/jobs/${clusterId}/${jobId}/runs`, { submitTime }));
 }
 
 export async function getJob(

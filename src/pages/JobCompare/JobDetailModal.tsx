@@ -5,6 +5,7 @@ import { buildJobRoute } from '../../constants';
 import { PrometheusMetricType } from '../JobDashboard/scenes/metricDiscovery';
 import { buildMetricPreviewScene } from '../JobDashboard/scenes/metricPanelsScene';
 import { buildCompareMetricEntry } from './metricCatalog';
+import { runLabel } from './runRef';
 
 interface Props {
   job: JobRecord;
@@ -21,10 +22,10 @@ export function JobDetailModal({ job, cluster, metricName, metricType, onDismiss
   );
 
   return (
-    <Modal title={`#${job.jobId} ${job.name} · ${metricName}`} isOpen onDismiss={onDismiss}>
+    <Modal title={`#${runLabel(job)} ${job.name} · ${metricName}`} isOpen onDismiss={onDismiss}>
       {scene ? <scene.Component model={scene} /> : <div>No query is available for this metric.</div>}
       <Modal.ButtonRow>
-        <LinkButton href={buildJobRoute(job.clusterId, job.jobId)} variant="secondary" icon="external-link-alt">
+        <LinkButton href={buildJobRoute(job.clusterId, job.jobId, job.submitTime)} variant="secondary" icon="external-link-alt">
           Open job dashboard
         </LinkButton>
         <Button variant="primary" onClick={onDismiss}>

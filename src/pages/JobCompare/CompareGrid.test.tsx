@@ -42,9 +42,9 @@ function flat(value: number, end = 17_200): JobSeries {
 function renderGrid(overrides: Partial<typeof DEFAULT_VIEW_STATE> = {}, extraJobs: JobRecord[] = []) {
   const jobs = [makeJob(1), makeJob(2), makeJob(3), makeJob(4), makeJob(5, 'FAILED'), ...extraJobs];
   const values = [60, 61, 59, 60, 20];
-  const series = new Map(jobs.slice(0, 5).map((job, i) => [`a100-${job.jobId}`, flat(values[i])]));
+  const series = new Map(jobs.slice(0, 5).map((job, i) => [`a100-${job.jobId}@${job.submitTime}`, flat(values[i])]));
   const state = { ...DEFAULT_VIEW_STATE, ...overrides };
-  const model = buildCompareView({ jobs, series, failedJobKeys: new Set(['a100-6']), loading: false, view: state, now: NOW });
+  const model = buildCompareView({ jobs, series, failedJobKeys: new Set(['a100-6@10000']), loading: false, view: state, now: NOW });
   const handlers = {
     onOpen: jest.fn(),
     onToggleSelect: jest.fn(),
@@ -102,9 +102,9 @@ describe('CompareGrid', () => {
     const handlers = renderGrid();
     const cell = screen.getAllByRole('group')[0];
     fireEvent.click(within(cell).getByRole('button', { name: 'Set as baseline' }));
-    expect(handlers.onSetBaseline).toHaveBeenCalledWith(expect.objectContaining({ key: 'a100-5' }));
+    expect(handlers.onSetBaseline).toHaveBeenCalledWith(expect.objectContaining({ key: 'a100-5@10000' }));
     fireEvent.click(within(cell).getByRole('button', { name: 'Open job dashboard' }));
-    expect(handlers.onOpenDashboard).toHaveBeenCalledWith(expect.objectContaining({ key: 'a100-5' }));
+    expect(handlers.onOpenDashboard).toHaveBeenCalledWith(expect.objectContaining({ key: 'a100-5@10000' }));
   });
 
   it('shows error and no-data cells and the running note on the progress axis', () => {

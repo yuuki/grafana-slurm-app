@@ -46,6 +46,13 @@ describe('compare model', () => {
     expect(parsed).toEqual({ pickedJobIds: ['1', '2'] });
   });
 
+  it('keeps individual attempts in selections and rejects invalid references', () => {
+    const params = new URLSearchParams('jobs=2@100,2@200,2@100,2@no,2@-1,2@9007199254740992&sel=2@100&baseline=2@200');
+    const state = viewStateFromURLParams(params);
+    expect(state).toEqual({ pickedJobIds: ['2@100', '2@200'], selectedJobIds: ['2@100'], baselineJobId: '2@200' });
+    expect(viewStateFromURLParams(viewStateToURLParams({ ...DEFAULT_VIEW_STATE, ...state }))).toEqual(state);
+  });
+
   it('validates metric names', () => {
     expect(isValidMetricName('DCGM_FI_DEV_GPU_UTIL')).toBe(true);
     expect(isValidMetricName('node:cpu:rate5m')).toBe(true);

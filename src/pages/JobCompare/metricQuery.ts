@@ -2,7 +2,7 @@ import { ClusterSummary, JobRecord } from '../../api/types';
 import { buildFilterMatcher, buildInstanceMatcher, formatLabelNameForDatasource } from '../JobDashboard/scenes/model';
 import { PrometheusMetricType } from '../JobDashboard/scenes/metricDiscovery';
 import { queryRangePerInstanceStrict } from '../JobSearch/jobMetrics';
-import { jobKey } from '../JobSearch/model';
+import { seriesKey } from './runRef';
 import { jobEndTime, JobSeries, sliceJobSeries } from './seriesTransform';
 
 export const RATE_WINDOW = '5m';
@@ -77,7 +77,7 @@ export async function fetchCompareSeries({
 }): Promise<CompareFetchResult> {
   const result: CompareFetchResult = { series: new Map(), failedJobKeys: new Set() };
   if (!cluster.metricsDatasourceUid) {
-    jobs.forEach((job) => result.failedJobKeys.add(jobKey(job.clusterId, job.jobId)));
+    jobs.forEach((job) => result.failedJobKeys.add(seriesKey(job)));
     return result;
   }
 
@@ -100,11 +100,11 @@ export async function fetchCompareSeries({
       for (const job of batch.jobs) {
         const series = sliceJobSeries(job, { mean, min, max }, cluster.nodeMatcherMode, now);
         if (series) {
-          result.series.set(jobKey(job.clusterId, job.jobId), series);
+          result.series.set(seriesKey(job), series);
         }
       }
     } catch {
-      batch.jobs.forEach((job) => result.failedJobKeys.add(jobKey(job.clusterId, job.jobId)));
+      batch.jobs.forEach((job) => result.failedJobKeys.add(seriesKey(job)));
     }
   }
   return result;
