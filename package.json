@@ -58,8 +58,9 @@
   "dependencies": {
     "@bsull/augurs": "^0.10.3",
     "@grafana/data": "^12.4.17",
+    "@grafana/i18n": "^12.4.17",
     "@grafana/runtime": "^12.4.17",
-    "@grafana/scenes": "^6.57.2",
+    "@grafana/scenes": "^9.4.0",
     "@grafana/ui": "^12.4.17",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -69,5 +70,14 @@
   "packageManager": "npm@11.21.3",
   "engines": {
     "node": ">=26 <27"
+  },
+  "overrides": {
+    "dompurify": "^3.5.1",
+    "i18next": "^26.7.2",
+    "immutable": "~5.1.8",
+    "moment": "^2.31.0",
+    "papaparse": "^5.7.1",
+    "react-use": "^17.6.1",
+    "uuid": "^11.1.1"
   }
 }
