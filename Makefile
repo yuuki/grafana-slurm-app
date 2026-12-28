@@ -4,12 +4,12 @@
 # tool for backend tests, and uv for the MetricSifter sidecar. See AGENTS.md.
 
 # Tool versions. CI pins the same versions (.github/workflows); bump together.
-GOLANGCI_LINT_VERSION   ?= v2.15.0
-GOVULNCHECK_VERSION     ?= v1.9.0
+GOLANGCI_LINT_VERSION   ?= v2.16.0
+GOVULNCHECK_VERSION     ?= v1.11.0
 ACTIONLINT_VERSION      ?= v1.7.12
-ZIZMOR_VERSION          ?= 1.32.0
-GH_ACTIONS_LOCK_VERSION ?= v0.4.1
-OSV_SCANNER_VERSION     ?= v2.7.0
+ZIZMOR_VERSION          ?= 1.33.1
+GH_ACTIONS_LOCK_VERSION ?= v0.5.1
+OSV_SCANNER_VERSION     ?= v2.7.1
 MAGE_VERSION            ?= v1.17.2
 FUZZTIME                ?= 30s
 FUZZFLAGS               ?=

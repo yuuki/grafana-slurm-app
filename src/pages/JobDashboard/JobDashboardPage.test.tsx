@@ -300,6 +300,54 @@ describe('JobDashboardPage', () => {
     expect(canonicalizeDecimalJobId('-1')).toBeNull();
   });
 
+  describe('submission-specific routes', () => {
+    afterEach(() => {
+      window.history.replaceState(null, '', window.location.pathname);
+    });
+
+    it('discards the previous scene and fetches a new submission of the same job ID', async () => {
+      window.localStorage.setItem(
+        'yuuki-slurm-app.job-dashboard-panels:a100:10001',
+        JSON.stringify(['raw:DCGM_FI_DEV_GPU_UTIL'])
+      );
+      const first = { ...job, submitTime: 100, name: 'first submission' };
+      const retry = { ...job, submitTime: 200, name: 'second submission', startTime: 1800000000 };
+      let resolveRetry!: (value: JobRecord) => void;
+      const pending = new Promise<JobRecord>((resolve) => {
+        resolveRetry = resolve;
+      });
+      getJob.mockResolvedValueOnce(first).mockReturnValueOnce(pending);
+      window.history.replaceState(null, '', '?submitTime=100');
+      const { rerender } = render(<JobDashboardPage meta={meta} clusterId="a100" jobId="10001" />);
+      await screen.findByTestId('pinned-panels');
+      expect(getJob).toHaveBeenCalledWith('a100', '10001', undefined, 100);
+
+      window.history.replaceState(null, '', '?submitTime=200');
+      rerender(<JobDashboardPage meta={meta} clusterId="a100" jobId="10001" />);
+      expect(getJob).toHaveBeenLastCalledWith('a100', '10001', undefined, 200);
+      expect(screen.queryByText(first.name)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('pinned-panels')).not.toBeInTheDocument();
+      resolveRetry(retry);
+      await screen.findByText(retry.name);
+      await waitFor(() => expect(buildJobDashboardSceneMock.mock.calls.some(([builtJob]) => builtJob === retry)).toBe(true));
+    });
+
+    it('rejects malformed selectors without opening an ID-only dashboard', () => {
+      window.history.replaceState(null, '', '?submitTime=bad');
+      render(<JobDashboardPage meta={meta} clusterId="a100" jobId="10001" />);
+      expect(screen.getByText('Invalid job submission time')).toBeInTheDocument();
+      expect(getJob).not.toHaveBeenCalled();
+    });
+
+    it('does not show an unrelated run if an older backend ignores the selector', async () => {
+      window.history.replaceState(null, '', '?submitTime=100');
+      getJob.mockResolvedValueOnce({ ...job, submitTime: 200 });
+      render(<JobDashboardPage meta={meta} clusterId="a100" jobId="10001" />);
+      await screen.findByText('Job submission not found');
+      expect(discoverJobMetrics).not.toHaveBeenCalled();
+    });
+  });
+
   it('waits for the route job before capturing its initial scene time range', async () => {
     const initialRange = {
       from: { valueOf: () => 1700000000000 },

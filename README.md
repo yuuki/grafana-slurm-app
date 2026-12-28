@@ -29,6 +29,7 @@ See the **[User Guide](./docs/overview.md)** for full documentation:
 ## Features
 
 - **Job Search**: Search and filter Slurm jobs by user, partition, state, and name with interactive timeline
+- **Queue Insights**: Inspect pending jobs, visualize queue waits and compare median and P95 waits by partition, account, user or requested GPU count
 - **Node Health**: Rank suspect nodes using Slurm job failure history and inspect the contributing jobs
 - **Job Dashboard**: Dynamic per-job dashboards using Grafana Scenes API
   - Automatic time range (job start → end)
@@ -120,7 +121,7 @@ sudo systemctl restart grafana-server
 ### Prerequisites
 
 - Node.js 26 LTS
-- Go >= 1.27.4
+- Go >= 1.27.5
 - Python >= 3.10
 - Docker & Docker Compose
 

@@ -1,7 +1,8 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { TimeRange } from '@grafana/data';
 import { LoadingPlaceholder, RadioButtonGroup, TimeRangePicker, useTheme2 } from '@grafana/ui';
-import { JobRecord } from '../../api/types';
+import { QueueJob } from '../../api/types';
+import { formatWait, waitSeconds } from './queue';
 import { effectiveEndTime, formatDuration, formatTimestamp } from './jobTime';
 import { getJobStateTimelineColor, jobTimelineLegend } from './jobStateStyles';
 import {
@@ -11,10 +12,16 @@ import {
   makeRelativeTimeRange,
   persistTimelineTimeRange,
   resolveTimelineRange,
+  ResolvedTimelineRange,
 } from './timelineRange';
 
-interface Props {
-  jobs: JobRecord[];
+interface QueueWindow extends ResolvedTimelineRange {
+  asOf: number;
+}
+
+interface Props<T extends QueueJob> {
+  queue?: QueueWindow;
+  jobs: T[];
   loading: boolean;
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -23,12 +30,10 @@ interface Props {
   onLoadMore?: () => void;
   timeRange?: TimeRange;
   onTimeRangeChange?: (range: TimeRange) => void;
-  onOpenJob: (job: JobRecord) => void;
+  onOpenJob: (job: T) => void;
 }
 
-interface TimelineJob extends JobRecord {
-  effectiveEndTime: number;
-}
+const WAIT_PATTERN = 'repeating-linear-gradient(135deg, #FF9830 0 4px, #995700 4px 8px)';
 
 const TIMELINE_DEFAULT_HEIGHT = 360;
 const TIMELINE_MIN_HEIGHT = 120;
@@ -36,6 +41,7 @@ const TIMELINE_MAX_HEIGHT = 1200;
 const TIMELINE_LABEL_COLUMN_WIDTH = 220;
 const TIMELINE_MIN_WIDTH = 640;
 const TIMELINE_MIN_RANGE_SECONDS = 60;
+const MIN_BAR_WIDTH = 'max(1%, 8px)';
 const RESIZE_HANDLE_HEIGHT = 6;
 const LOAD_MORE_SCROLL_THRESHOLD_PX = 48;
 
@@ -48,7 +54,7 @@ export const TIME_RANGE_PRESETS = [
   { label: '7d', value: 'now-7d' },
 ];
 
-function buildBarLabel(job: TimelineJob, widthPct: number): string {
+function buildBarLabel(job: QueueJob, widthPct: number): string {
   const nodeLabel = `${job.nodeCount} node${job.nodeCount === 1 ? '' : 's'}`;
   if (widthPct >= 50) {
     return `${job.partition} / ${job.user} / ${nodeLabel}`;
@@ -62,7 +68,7 @@ function buildBarLabel(job: TimelineJob, widthPct: number): string {
   return '';
 }
 
-function buildBarTitle(job: TimelineJob): string {
+function buildBarTitle(job: QueueJob, end: number, queue?: QueueWindow): string {
   return [
     `Job ID: ${job.jobId}`,
     `Name: ${job.name}`,
@@ -70,9 +76,10 @@ function buildBarTitle(job: TimelineJob): string {
     `Partition: ${job.partition}`,
     `User: ${job.user}`,
     `Nodes: ${job.nodeCount}`,
+    ...(queue ? [`Submitted: ${formatTimestamp(job.submitTime)}`, `Wait: ${formatWait(waitSeconds(job, queue.asOf))}`] : []),
     `Start: ${formatTimestamp(job.startTime)}`,
-    `End: ${job.endTime > 0 ? formatTimestamp(job.endTime) : 'In progress'}`,
-    `Elapsed: ${formatDuration(job.effectiveEndTime - job.startTime)}`,
+    `End: ${job.endTime > 0 ? formatTimestamp(job.endTime) : job.startTime ? 'In progress' : '-'}`,
+    `Elapsed: ${job.startTime ? formatDuration(end - job.startTime) : '-'}`,
   ].join('\n');
 }
 
@@ -81,7 +88,8 @@ function buildTicks(start: number, end: number): number[] {
   return Array.from({ length: 5 }, (_, index) => start + Math.round((range * index) / 4));
 }
 
-export function JobTimeline({
+export function JobTimeline<T extends QueueJob>({
+  queue,
   jobs,
   loading,
   hasMore = false,
@@ -92,7 +100,7 @@ export function JobTimeline({
   timeRange: controlledTimeRange,
   onTimeRangeChange,
   onOpenJob,
-}: Props) {
+}: Props<T>) {
   const theme = useTheme2();
   const [localTimeRange, setLocalTimeRange] = useState<TimeRange>(() => loadInitialTimelineTimeRange());
   const timeRange = controlledTimeRange ?? localTimeRange;
@@ -105,24 +113,6 @@ export function JobTimeline({
     persistTimelineTimeRange(next);
     onTimeRangeChange?.(next);
   }, [onTimeRangeChange]);
-
-  const onMoveBackward = useCallback(() => {
-    const { from: start, to: end } = resolveTimelineRange(timeRange);
-    const half = Math.floor((end - start) / 2);
-    updateTimeRange(makeAbsoluteTimeRange((start - half) * 1000, (end - half) * 1000));
-  }, [timeRange, updateTimeRange]);
-
-  const onMoveForward = useCallback(() => {
-    const { from: start, to: end } = resolveTimelineRange(timeRange);
-    const half = Math.floor((end - start) / 2);
-    updateTimeRange(makeAbsoluteTimeRange((start + half) * 1000, (end + half) * 1000));
-  }, [timeRange, updateTimeRange]);
-
-  const onZoom = useCallback(() => {
-    const { from: start, to: end } = resolveTimelineRange(timeRange);
-    const half = Math.floor((end - start) / 2);
-    updateTimeRange(makeAbsoluteTimeRange((start - half) * 1000, (end + half) * 1000));
-  }, [timeRange, updateTimeRange]);
 
   const activePreset = typeof timeRange.raw.from === 'string' && timeRange.raw.to === 'now'
     ? timeRange.raw.from
@@ -176,14 +166,14 @@ export function JobTimeline({
     return <LoadingPlaceholder text="Loading job timeline..." />;
   }
 
-  const timelineJobs: TimelineJob[] = jobs
-    .filter((job) => job.startTime > 0)
-    .map((job) => ({
-      ...job,
-      effectiveEndTime: effectiveEndTime(job),
-    }));
-
-  const resolved = resolveTimelineRange(timeRange);
+  const resolved = queue ?? resolveTimelineRange(timeRange);
+  // Pan and zoom from the displayed snapshot, even if a relative range has moved on.
+  const { from, to } = resolved;
+  const half = Math.floor((to - from) / 2);
+  const setWindow = (start: number, end: number) => updateTimeRange(makeAbsoluteTimeRange(start * 1000, end * 1000));
+  const timelineJobs = jobs.filter((job) =>
+    job.startTime > 0 || (queue && job.state === 'PENDING' && job.submitTime > 0 && job.submitTime <= queue.asOf)
+  );
 
   return (
     <section style={{ marginBottom: 16 }}>
@@ -202,12 +192,17 @@ export function JobTimeline({
           onChange={updateTimeRange}
           onChangeTimeZone={setTimeZone}
           timeZone={timeZone}
-          onMoveBackward={onMoveBackward}
-          onMoveForward={onMoveForward}
-          onZoom={onZoom}
+          onMoveBackward={() => setWindow(from - half, to - half)}
+          onMoveForward={() => setWindow(from + half, to + half)}
+          onZoom={() => setWindow(from - half, to + half)}
         />
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        {queue && (
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+            <span aria-hidden="true" style={{ width: 18, height: 10, background: WAIT_PATTERN }} /> Queue wait
+          </span>
+        )}
         {jobTimelineLegend.map((item) => (
           <div
             key={item.label}
@@ -244,7 +239,7 @@ export function JobTimeline({
               background: theme.colors.background.secondary,
             }}
           >
-            <TimelineGrid jobs={timelineJobs} onOpenJob={onOpenJob} fixedRange={resolved} />
+            <TimelineGrid queue={queue} jobs={timelineJobs} onOpenJob={onOpenJob} fixedRange={resolved} />
           </div>
           {loadingMore && (
             <div style={{ marginTop: 8, fontSize: 12, color: theme.colors.text.secondary }}>
@@ -284,19 +279,21 @@ export function JobTimeline({
   );
 }
 
-interface TimelineGridProps {
-  jobs: TimelineJob[];
-  onOpenJob: (job: JobRecord) => void;
+interface TimelineGridProps<T extends QueueJob> {
+  queue?: QueueWindow;
+  jobs: T[];
+  onOpenJob: (job: T) => void;
   fixedRange: { from: number; to: number };
 }
 
-function TimelineGrid({ jobs, onOpenJob, fixedRange }: TimelineGridProps) {
+function TimelineGrid<T extends QueueJob>({ jobs, onOpenJob, fixedRange, queue }: TimelineGridProps<T>) {
   const theme = useTheme2();
 
   const minStart = fixedRange.from;
-  const range = Math.max(TIMELINE_MIN_RANGE_SECONDS, fixedRange.to - fixedRange.from);
+  const range = Math.max(queue ? 1 : TIMELINE_MIN_RANGE_SECONDS, fixedRange.to - fixedRange.from);
   const ticks = buildTicks(minStart, minStart + range);
-  const visibleJobs = jobs.filter((job) => job.startTime <= fixedRange.to && job.effectiveEndTime >= fixedRange.from);
+  const endTime = (job: T) => job.endTime || queue?.asOf || effectiveEndTime(job);
+  const visibleJobs = jobs.filter((job) => (job.startTime || job.submitTime) <= fixedRange.to && endTime(job) >= fixedRange.from);
 
   return (
     <div
@@ -323,15 +320,17 @@ function TimelineGrid({ jobs, onOpenJob, fixedRange }: TimelineGridProps) {
         ))}
       </div>
       {visibleJobs.map((job) => {
-        const { effectiveEndTime: _effectiveEndTime, ...jobRecord } = job;
-        const rawLeftPct = ((job.startTime - minStart) / range) * 100;
-        const leftPct = Math.max(0, rawLeftPct);
-        const rawWidthPct = ((job.effectiveEndTime - job.startTime) / range) * 100;
-        const widthPct = Math.max(rawWidthPct - Math.max(0, -rawLeftPct), 1);
-        const clampedWidthPct = Math.max(1, Math.min(widthPct, 100 - leftPct));
-        const label = buildBarLabel(job, widthPct);
+        const end = endTime(job);
+        const start = queue && waitSeconds(job, queue.asOf) !== undefined ? job.submitTime : job.startTime;
+        const visibleStart = Math.max(minStart, start);
+        const visibleDuration = Math.max(0, Math.min(end, fixedRange.to) - visibleStart);
+        const leftPct = ((visibleStart - minStart) / range) * 100;
+        const widthPct = (visibleDuration / range) * 100;
+        const waited = Math.max(0, job.startTime - visibleStart);
+        const waitPct = job.startTime ? Math.min(100, 100 * waited / Math.max(1, visibleDuration)) : 100;
+        const label = job.startTime ? buildBarLabel(job, widthPct) : `Pending · ${formatWait(end - job.submitTime)}`;
         return (
-          <React.Fragment key={`${job.clusterId}-${job.jobId}`}>
+          <React.Fragment key={`${job.jobId}-${job.submitTime}`}>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{job.jobId}</div>
               <div
@@ -350,6 +349,7 @@ function TimelineGrid({ jobs, onOpenJob, fixedRange }: TimelineGridProps) {
               style={{
                 position: 'relative',
                 height: 28,
+                overflow: 'hidden',
                 borderRadius: theme.shape.radius.default,
                 background: theme.colors.action.hover,
               }}
@@ -360,9 +360,10 @@ function TimelineGrid({ jobs, onOpenJob, fixedRange }: TimelineGridProps) {
                   position: 'absolute',
                   top: 2,
                   bottom: 2,
-                  left: `${leftPct}%`,
-                  width: `${clampedWidthPct}%`,
-                  minWidth: 8,
+                  // Both endpoints are inclusive. Keep the whole marker inside the track at "to".
+                  left: `min(${leftPct}%, 100% - ${MIN_BAR_WIDTH})`,
+                  width: `${widthPct}%`,
+                  minWidth: MIN_BAR_WIDTH,
                 }}
               >
                 <div
@@ -372,15 +373,16 @@ function TimelineGrid({ jobs, onOpenJob, fixedRange }: TimelineGridProps) {
                   data-label={label}
                   role="button"
                   tabIndex={0}
-                  title={buildBarTitle(job)}
-                  onClick={() => onOpenJob(jobRecord)}
+                  title={buildBarTitle(job, end, queue)}
+                  onClick={() => onOpenJob(job)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
-                      onOpenJob(jobRecord);
+                      onOpenJob(job);
                     }
                   }}
                   style={{
+                    position: 'relative',
                     height: '100%',
                     borderRadius: theme.shape.radius.default,
                     background: getJobStateTimelineColor(job.state),
@@ -388,7 +390,6 @@ function TimelineGrid({ jobs, onOpenJob, fixedRange }: TimelineGridProps) {
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    padding: '0 8px',
                     fontSize: 12,
                     fontWeight: 500,
                     overflow: 'hidden',
@@ -397,7 +398,11 @@ function TimelineGrid({ jobs, onOpenJob, fixedRange }: TimelineGridProps) {
                     boxSizing: 'border-box',
                   }}
                 >
-                  {label}
+                  {queue && waitPct > 0 && (
+                    <span aria-hidden="true" data-testid={`job-queue-wait-${job.jobId}`}
+                      style={{ position: 'absolute', inset: 0, width: `${waitPct}%`, background: WAIT_PATTERN }} />
+                  )}
+                  <span style={{ position: 'relative', padding: '0 8px' }}>{label}</span>
                 </div>
               </div>
             </div>

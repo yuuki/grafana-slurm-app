@@ -15,11 +15,12 @@ type exportPanelDef struct {
 }
 
 type exportDashboardRequest struct {
-	ClusterID string           `json:"clusterId"`
-	JobID     uint32           `json:"jobId"`
-	Template  string           `json:"template,omitempty"`
-	FolderUID string           `json:"folderUid,omitempty"`
-	Panels    []exportPanelDef `json:"panels,omitempty"`
+	ClusterID  string           `json:"clusterId"`
+	JobID      uint32           `json:"jobId"`
+	SubmitTime *int64           `json:"submitTime,omitempty"`
+	Template   string           `json:"template,omitempty"`
+	FolderUID  string           `json:"folderUid,omitempty"`
+	Panels     []exportPanelDef `json:"panels,omitempty"`
 }
 
 func buildDashboardPayload(job JobRecord, cluster settings.ClusterProfile, panelDefs []exportPanelDef, folderUID string) map[string]any {

@@ -775,6 +775,28 @@ func TestListJobs_NodeFilter_LegacyOffsetHasMore(t *testing.T) {
 	}
 }
 
+func TestGetJobBySubmission(t *testing.T) {
+	repo, mock := newMockRepository(t)
+	const exact = "WHERE j.id_job = \\? AND j.time_submit = \\?$"
+	for _, submitted := range []int64{100, 200} {
+		mock.ExpectQuery(exact).WithArgs(42, submitted).
+			WillReturnRows(sqlmock.NewRows(jobRowColumns()).
+				AddRow(42, "train", "alice", "acctA", "gpu", 3, "node001", 1, submitted, submitted+10, submitted+20, 0, "/work", "", ""))
+		if submitted == 100 {
+			mock.ExpectQuery(reTresQuery).WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
+		}
+		job, err := repo.GetJob(context.Background(), 42, &submitted)
+		if err != nil || job == nil || job.SubmitTime != submitted {
+			t.Fatalf("submission %d returned %+v, %v", submitted, job, err)
+		}
+	}
+	mock.ExpectQuery(exact).WithArgs(42, 300).WillReturnError(sql.ErrNoRows)
+	job, err := repo.GetJob(context.Background(), 42, new(int64(300)))
+	if err != nil || job != nil {
+		t.Fatalf("absent submission returned %+v, %v", job, err)
+	}
+}
+
 func TestGetJob_Found(t *testing.T) {
 	repo, mock := newMockRepository(t)
 	mock.ExpectQuery(reGetJobQuery).
@@ -783,7 +805,7 @@ func TestGetJob_Found(t *testing.T) {
 			AddRow(42, "job42", "alice", "acctA", "gpu", 3, "node[001-002]", 2, 100, 200, 300, 0, "/work", "1001=gres/gpu:4", "node002"))
 	mock.ExpectQuery(reTresQuery).WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
 
-	job, err := repo.GetJob(context.Background(), 42)
+	job, err := repo.GetJob(context.Background(), 42, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -817,7 +839,7 @@ func TestGetJob_WithoutFailedNodeColumn(t *testing.T) {
 			AddRow(42, "job42", "alice", "acctA", "gpu", 3, "node001", 1, 100, 200, 300, 0, "/work", "", ""))
 	mock.ExpectQuery(reTresQuery).WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
 
-	job, err := repo.GetJob(context.Background(), 42)
+	job, err := repo.GetJob(context.Background(), 42, nil)
 	if err != nil {
 		t.Fatalf("GetJob() error = %v", err)
 	}
@@ -832,7 +854,7 @@ func TestGetJob_NotFound(t *testing.T) {
 		WithArgs(int64(999)).
 		WillReturnError(sql.ErrNoRows)
 
-	job, err := repo.GetJob(context.Background(), 999)
+	job, err := repo.GetJob(context.Background(), 999, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -847,7 +869,7 @@ func TestGetJob_ScanError(t *testing.T) {
 		WithArgs(int64(1)).
 		WillReturnError(errors.New("connection lost"))
 
-	_, err := repo.GetJob(context.Background(), 1)
+	_, err := repo.GetJob(context.Background(), 1, nil)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -861,7 +883,7 @@ func TestGetJob_ExpandNodeListFallsBack(t *testing.T) {
 			AddRow(1, "job1", "alice", "acctA", "gpu", 1, "node[001-", 1, 100, 200, 0, 0, "/work", "", ""))
 	mock.ExpectQuery(reTresQuery).WillReturnRows(sqlmock.NewRows([]string{"id", "name"}))
 
-	job, err := repo.GetJob(context.Background(), 1)
+	job, err := repo.GetJob(context.Background(), 1, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
