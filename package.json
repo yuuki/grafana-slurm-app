@@ -57,7 +57,7 @@
   },
   "dependencies": {
     "@bsull/augurs": "^0.10.3",
-    "@grafana/data": "^12.4.17",
+    "@grafana/data": "^13.4.1",
     "@grafana/i18n": "^12.4.17",
     "@grafana/runtime": "^12.4.17",
     "@grafana/scenes": "^9.4.0",
